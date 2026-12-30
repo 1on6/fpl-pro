@@ -72,7 +72,7 @@ function getGeminiKey() {
 }
 
 function updateKeyIndicator() {
-  const hasKey = !!getGeminiKey();
+  const hasKey = !!getGeminiKey() || !!state.fpl?.ai_configured;
   const dot = $("gemini-key-dot");
   if (dot) dot.classList.toggle("connected", hasKey);
 }
@@ -171,6 +171,7 @@ async function loadAllData(force = false) {
     }
 
     indexPlayers(state.fpl);
+    updateKeyIndicator();
     renderAll();
     showBanner("");
   } catch (err) {

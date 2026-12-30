@@ -1,5 +1,6 @@
 import json
 import math
+import os
 import re
 import ssl
 import time
@@ -793,6 +794,7 @@ def get_fpl_dashboard(force_refresh: bool = False) -> Dict[str, Any]:
 
     return {
         "updated_at": datetime.now(timezone.utc).isoformat(),
+        "ai_configured": bool(os.environ.get("GEMINI_API_KEY", "").strip()),
         "gameweek": gw_info,
         "teams": sorted(teams_by_id.values(), key=lambda x: x["ar_name"]),
         "gw_matches": gw_matches,
