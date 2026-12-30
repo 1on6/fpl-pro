@@ -5,7 +5,7 @@ import urllib.error
 import urllib.request
 from typing import Any, Dict, List, Optional
 
-GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
 
 
 def _call_gemini_rest(api_key: str, prompt: str, model: str = GEMINI_MODEL) -> str:
@@ -86,7 +86,7 @@ def run_ai_action(
 
 {context}
 
-قدّم "النشرة الذكية للجولة" منظّمة بعناوين واضحة ونقاط مختصرة تشمل:
+قدّم "النشرة الذكية للجولة" منظّمة بعناوين واضحة ونقاط مختصرة (بدون استخدام رموز LaTeX مثل $ أو $$، اكتب الأرقام بشكل عادي) تشمل:
 1. 👑 قرار الكابتن (الاختيار الآمن + خيار المخاطرة).
 2. 🚑 أهم تنبيهات الإصابات والمشاركة قبل الديدلاين.
 3. 💎 أفضل 3 لاعبين دفرنشال أو صفقات ذكية للجولة.
@@ -138,7 +138,7 @@ def run_ai_action(
 سؤال المستخدم:
 {q}
 
-أجب بوضوح مع ذكر الأسباب الرقمية (المباراة، الصعوبة، الفورمة، احتمالية اللعب) واختم بتوصية حاسمة.
+أجب بوضوح مع ذكر الأسباب الرقمية (المباراة، الصعوبة، الفورمة، احتمالية اللعب) بدون استخدام رموز LaTeX مثل $ أو $$، واختم بتوصية حاسمة.
 """
         text = _call_gemini_rest(key, prompt)
         return {"action": "ask", "model": GEMINI_MODEL, "text": text}

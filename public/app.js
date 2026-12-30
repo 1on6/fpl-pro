@@ -27,6 +27,46 @@ function esc(str) {
     .replace(/"/g, "&quot;");
 }
 
+function renderMarkdown(md) {
+  const cleaned = String(md ?? "").replace(/\$\$?/g, "");
+  const lines = cleaned.split(/\r?\n/);
+  let html = "";
+  let inList = false;
+
+  const fmtInline = (s) => esc(s)
+    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+    .replace(/`([^`]+)`/g, "<code>$1</code>");
+
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) {
+      if (inList) { html += "</ul>"; inList = false; }
+      continue;
+    }
+    if (/^-{3,}$/.test(line) || /^\*{3,}$/.test(line)) {
+      if (inList) { html += "</ul>"; inList = false; }
+      html += "<hr />";
+      continue;
+    }
+    const hMatch = line.match(/^#{1,4}\s+(.*)$/);
+    if (hMatch) {
+      if (inList) { html += "</ul>"; inList = false; }
+      html += `<h3>${fmtInline(hMatch[1])}</h3>`;
+      continue;
+    }
+    const liMatch = line.match(/^[-*•]\s+(.*)$/);
+    if (liMatch) {
+      if (!inList) { html += "<ul>"; inList = true; }
+      html += `<li>${fmtInline(liMatch[1])}</li>`;
+      continue;
+    }
+    if (inList) { html += "</ul>"; inList = false; }
+    html += `<p>${fmtInline(line)}</p>`;
+  }
+  if (inList) html += "</ul>";
+  return `<div class="ai-rich">${html}</div>`;
+}
+
 function getGeminiKey() {
   return (localStorage.getItem(STORAGE_KEY_GEMINI) || "").trim();
 }
@@ -746,7 +786,7 @@ function bindEvents() {
     out.textContent = "يقوم خبير Gemini الآن بقراءة بيانات الجولة الحية وكتابة النشرة...";
     try {
       const res = await callAI("briefing");
-      out.textContent = res.text;
+      out.innerHTML = renderMarkdown(res.text);
     } catch (err) {
       out.innerHTML = `<span style="color:#fda4af">${esc(err.message)}</span>`;
     } finally {
@@ -767,7 +807,7 @@ function bindEvents() {
     try {
       const res = await callAI("ask", q);
       $(thinkingId).classList.remove("muted");
-      $(thinkingId).textContent = res.text;
+      $(thinkingId).innerHTML = renderMarkdown(res.text);
     } catch (err) {
       $(thinkingId).style.color = "#fda4af";
       $(thinkingId).textContent = err.message;
