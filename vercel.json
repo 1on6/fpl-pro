@@ -1,0 +1,9 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "outputDirectory": "public",
+  "rewrites": [
+    { "source": "/api/fpl", "destination": "/api/fpl.py" },
+    { "source": "/api/news", "destination": "/api/news.py" },
+    { "source": "/api/ai", "destination": "/api/ai.py" }
+  ]
+}

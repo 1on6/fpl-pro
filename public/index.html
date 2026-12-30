@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#070b14" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="description" content="فانتزي برو — أخبار الدوري الإنجليزي، الإصابات واحتمالية اللعب، أفضل كابتن، تشكيلة الخبراء ونصائح الجولة بتحديث مباشر." />
+  <title>فانتزي برو | FPL Pro Arabia</title>
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" type="image/png" href="/icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- Top Header -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand" data-tab-jump="home">
+        <div class="brand-logo">⚽</div>
+        <div>
+          <div class="brand-title">فانتزي برو <span class="badge-live"><span class="dot"></span>مباشر</span></div>
+          <div class="brand-sub" id="gw-header-sub">جاري جلب بيانات الدوري الإنجليزي...</div>
+        </div>
+      </div>
+
+      <nav class="desktop-nav" aria-label="القائمة الرئيسية">
+        <button class="nav-btn active" data-tab="home">الرئيسية</button>
+        <button class="nav-btn" data-tab="squad">تشكيلة الخبراء</button>
+        <button class="nav-btn" data-tab="captains">أفضل كابتن</button>
+        <button class="nav-btn" data-tab="injuries">الإصابات والمشاركة</button>
+        <button class="nav-btn" data-tab="tips">نصائح والجدول</button>
+        <button class="nav-btn" data-tab="news">أخبار الدوري</button>
+        <button class="nav-btn nav-ai" data-tab="ai">✨ خبير Gemini</button>
+      </nav>
+
+      <div class="topbar-actions">
+        <button id="install-pwa-btn" class="icon-pill hidden" title="تثبيت كتطبيق على جهازك">📲 تثبيت</button>
+        <button id="gemini-key-btn" class="icon-pill" title="إعداد مفتاح Gemini API الاختياري">
+          <span id="gemini-key-dot" class="key-dot"></span> Gemini
+        </button>
+        <button id="refresh-btn" class="icon-pill primary-pill" title="تحديث البيانات الآن">🔄 تحديث</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Container -->
+  <main class="container">
+    <!-- Loading / Error Banner -->
+    <div id="status-banner" class="status-banner hidden"></div>
+
+    <!-- TAB 1: HOME -->
+    <section id="tab-home" class="tab-panel active">
+      <div class="hero-card">
+        <div class="hero-main">
+          <div class="hero-kicker">
+            <span class="gw-pill" id="hero-gw-pill">الجولة --</span>
+            <span class="updated-pill" id="last-updated-label">التحديث التلقائي مفعّل</span>
+          </div>
+          <h1 class="hero-title" id="hero-title">مركز فانتزي الدوري الإنجليزي الذكي</h1>
+          <p class="hero-desc">بيانات حية من FPL الرسمية، متابعة لحظية للإصابات واحتمالية المشاركة، ترشيحات الكبتنة، وتشكيلة الخبراء المثالية لكل جولة.</p>
+          <div class="hero-cta-row">
+            <button class="btn btn-primary" data-tab-jump="squad">عرض تشكيلة الخبراء</button>
+            <button class="btn btn-secondary" data-tab-jump="captains">👑 أفضل كابتن للجولة</button>
+            <button class="btn btn-ghost" data-tab-jump="ai">✨ النشرة الذكية بـ Gemini</button>
+          </div>
+        </div>
+        <div class="countdown-box">
+          <div class="countdown-label">الوقت المتبقي على ديدلاين الجولة</div>
+          <div class="countdown-grid" id="countdown-grid">
+            <div class="cd-cell"><span id="cd-days">--</span><small>يوم</small></div>
+            <div class="cd-cell"><span id="cd-hours">--</span><small>ساعة</small></div>
+            <div class="cd-cell"><span id="cd-mins">--</span><small>دقيقة</small></div>
+            <div class="cd-cell"><span id="cd-secs">--</span><small>ثانية</small></div>
+          </div>
+          <div class="countdown-date" id="deadline-exact">--</div>
+          <div class="hero-mini-stats" id="hero-mini-stats"></div>
+        </div>
+      </div>
+
+      <!-- Quick KPI Row -->
+      <div class="kpi-grid" id="home-kpis"></div>
+
+      <!-- Home Two-Column Highlights -->
+      <div class="home-grid">
+        <div class="card">
+          <div class="card-head">
+            <h2>👑 أبرز 3 مرشحين للكبتنة</h2>
+            <button class="link-btn" data-tab-jump="captains">عرض الكل ←</button>
+          </div>
+          <div id="home-top-captains" class="stack-list"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>🚑 إصابات وشكوك عاجلة (الأعلى ملكية)</h2>
+            <button class="link-btn" data-tab-jump="injuries">كل الإصابات ←</button>
+          </div>
+          <div id="home-urgent-injuries" class="stack-list"></div>
+        </div>
+      </div>
+
+      <!-- Quick Tips -->
+      <div class="card mt-20">
+        <div class="card-head">
+          <h2>💡 خلاصة نصائح الجولة</h2>
+          <button class="link-btn" data-tab-jump="tips">المزيد والجدول ←</button>
+        </div>
+        <div id="home-tips" class="tips-grid"></div>
+      </div>
+
+      <!-- GW Matches -->
+      <div class="card mt-20">
+        <div class="card-head">
+          <h2 id="gw-matches-title">🏟️ مباريات الجولة</h2>
+          <span class="muted small">ألوان الصعوبة (FDR) محسوبة تلقائياً</span>
+        </div>
+        <div id="home-matches" class="matches-grid"></div>
+      </div>
+    </section>
+
+    <!-- TAB 2: EXPERTS SQUAD -->
+    <section id="tab-squad" class="tab-panel">
+      <div class="section-header">
+        <div>
+          <h2>⭐ تشكيلة الخبراء المثالية للجولة</h2>
+          <p class="muted">محسوبة آلياً ضمن ميزانية £100m وبحد أقصى 3 لاعبين من نفس النادي بناءً على التوقعات، الفورمة، xGI، وسهولة المباريات.</p>
+        </div>
+        <div class="squad-meta-pills" id="squad-meta-pills"></div>
+      </div>
+
+      <div class="pitch-wrapper">
+        <div class="pitch" id="pitch-container">
+          <!-- Pitch lines -->
+          <div class="pitch-line-mid"></div>
+          <div class="pitch-circle"></div>
+          <div class="pitch-box-top"></div>
+          <div class="pitch-box-bottom"></div>
+          <div id="pitch-rows" class="pitch-rows"></div>
+        </div>
+
+        <div class="bench-bar">
+          <div class="bench-label">دكة البدلاء (مرتّبة بالأولوية)</div>
+          <div id="bench-row" class="bench-row"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: CAPTAINS -->
+    <section id="tab-captains" class="tab-panel">
+      <div class="section-header">
+        <div>
+          <h2>👑 مركز الكبتنة — أفضل كابتن للجولة</h2>
+          <p class="muted">تصنيف شامل يجمع بين التوقعات الرقمية، الفورمة، ركلات الجزاء، صعوبة الخصم، وهل المباراة داخل أو خارج الأرض.</p>
+        </div>
+      </div>
+
+      <div id="captains-podium" class="captains-grid"></div>
+
+      <div class="card mt-20">
+        <div class="card-head">
+          <h3>🎯 خيارات كابتن دفرنشال (مخاطرة ذكية — ملكية أقل من 12%)</h3>
+        </div>
+        <div id="diff-captains-grid" class="diff-grid"></div>
+      </div>
+    </section>
+
+    <!-- TAB 4: INJURIES & STARTERS -->
+    <section id="tab-injuries" class="tab-panel">
+      <div class="section-header">
+        <div>
+          <h2>🚑 الإصابات واحتمالية المشاركة في الجولة</h2>
+          <p class="muted">تحديث فوري من النظام الرسمي للفانتزي + تحليل دقائق اللعب لمعرفة الأساسيين المضمونين ومخاطر المداورة.</p>
+        </div>
+      </div>
+
+      <div class="subtab-bar">
+        <button class="subtab-btn active" data-subtab="inj-list">🚑 الإصابات والشكوك (<span id="cnt-inj">0</span>)</button>
+        <button class="subtab-btn" data-subtab="nailed-list">✅ أساسيون مضمونون</button>
+        <button class="subtab-btn" data-subtab="rotation-list">⚠️ مخاطر المداورة</button>
+      </div>
+
+      <div id="subtab-inj-list" class="subtab-panel active">
+        <div class="filters-bar">
+          <input type="search" id="inj-search" class="input" placeholder="ابحث باسم اللاعب أو النادي..." />
+          <select id="inj-club-filter" class="select">
+            <option value="all">كل الأندية</option>
+          </select>
+          <select id="inj-status-filter" class="select">
+            <option value="all">كل الحالات</option>
+            <option value="d">مشكوك بمشاركته (25% - 75%)</option>
+            <option value="i">مصاب (0%)</option>
+            <option value="s">موقوف</option>
+          </select>
+        </div>
+        <div id="injuries-list" class="injuries-grid"></div>
+      </div>
+
+      <div id="subtab-nailed-list" class="subtab-panel">
+        <div class="info-strip">أفضل اللاعبين المضمونين في التشكيلة الأساسية بناءً على نسبة البدء ومتوسط الدقائق والجاهزية الطبية (100%).</div>
+        <div id="nailed-grid" class="players-card-grid"></div>
+      </div>
+
+      <div id="subtab-rotation-list" class="subtab-panel">
+        <div class="info-strip warn">لاعبون مشهورون أو مرتفعو السعر يواجهون خطر المداورة أو الشك في المشاركة — راقب أخبارهم قبل الديدلاين!</div>
+        <div id="rotation-grid" class="players-card-grid"></div>
+      </div>
+    </section>
+
+    <!-- TAB 5: TIPS & FIXTURES -->
+    <section id="tab-tips" class="tab-panel">
+      <div class="section-header">
+        <div>
+          <h2>🧠 نصائح الفانتزي، الدفرنشال وجدول الصعوبة</h2>
+          <p class="muted">كل ما تحتاجه للتخطيط للـ 5 جولات القادمة: صفقات ذكية، تحركات السوق، وجدول صعوبة المباريات.</p>
+        </div>
+      </div>
+
+      <div id="tips-full-grid" class="tips-grid"></div>
+
+      <div class="card mt-20">
+        <div class="card-head">
+          <h3>💎 أفضل لاعبي الدفرنشال (ملكية أقل من 10%)</h3>
+        </div>
+        <div id="differentials-grid" class="players-card-grid"></div>
+      </div>
+
+      <div class="home-grid mt-20">
+        <div class="card">
+          <div class="card-head"><h3>📈 الأكثر شراءً هذه الجولة</h3></div>
+          <div id="transfers-in-list" class="stack-list"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>📉 الأكثر بيعاً هذه الجولة</h3></div>
+          <div id="transfers-out-list" class="stack-list"></div>
+        </div>
+      </div>
+
+      <div class="card mt-20">
+        <div class="card-head">
+          <h3>🗓️ جدول صعوبة المباريات (أسهل الـ 5 جولات القادمة)</h3>
+          <div class="fdr-legend">
+            <span class="fdr fdr-1">سهل جداً</span>
+            <span class="fdr fdr-2">سهل</span>
+            <span class="fdr fdr-3">متوسط</span>
+            <span class="fdr fdr-4">صعب</span>
+            <span class="fdr fdr-5">صعب جداً</span>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="ticker-table" id="ticker-table"></table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 6: NEWS -->
+    <section id="tab-news" class="tab-panel">
+      <div class="section-header">
+        <div>
+          <h2>📰 أخبار الدوري الإنجليزي والفانتزي (مباشر)</h2>
+          <p class="muted">تُجمع تلقائياً من BBC Sport وThe Guardian وSky Sports وFantasy Football Scout.</p>
+        </div>
+        <div class="news-actions">
+          <button id="translate-news-btn" class="btn btn-primary">✨ ترجم ولخّص الأخبار للعربي بـ Gemini</button>
+        </div>
+      </div>
+
+      <div class="chip-row" id="news-tag-filters">
+        <button class="chip active" data-tag="all">الكل</button>
+        <button class="chip" data-tag="إصابات">🚑 إصابات</button>
+        <button class="chip" data-tag="فانتزي">⚽ فانتزي</button>
+        <button class="chip" data-tag="مؤتمرات صحفية">🎙️ مؤتمرات صحفية</button>
+        <button class="chip" data-tag="انتقالات">🔄 انتقالات</button>
+      </div>
+
+      <div id="news-translate-status" class="status-banner hidden"></div>
+      <div id="news-grid" class="news-grid"></div>
+    </section>
+
+    <!-- TAB 7: GEMINI AI -->
+    <section id="tab-ai" class="tab-panel">
+      <div class="section-header">
+        <div>
+          <h2>✨ خبير الفانتزي بالذكاء الاصطناعي (Gemini API)</h2>
+          <p class="muted">ميزة اختيارية مجانية: أدخل مفتاح Gemini API من Google AI Studio ليحلل بيانات الجولة الحية ويجاوب أسئلتك بالعربي.</p>
+        </div>
+        <button id="open-key-modal-2" class="btn btn-secondary">🔑 إعداد مفتاح Gemini</button>
+      </div>
+
+      <div class="ai-layout">
+        <div class="card">
+          <div class="card-head">
+            <h3>📋 النشرة الذكية للجولة</h3>
+            <button id="gen-briefing-btn" class="btn btn-primary btn-sm">✨ توليد النشرة الآن</button>
+          </div>
+          <div id="ai-briefing-output" class="ai-output">
+            <div class="ai-placeholder">
+              اضغط على <strong>"توليد النشرة الآن"</strong> ليقرأ Gemini بيانات الجولة الحالية (الإصابات، التوقعات، الكبتنة، وتشكيلة الخبراء) ويكتب لك ملخصاً عربياً احترافياً جاهزاً قبل الديدلاين.
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3>💬 اسأل خبير الفانتزي</h3>
+          </div>
+          <div class="quick-prompts">
+            <button class="chip prompt-chip">من أفضل كابتن مضمون ومن أفضل كابتن مخاطرة هذه الجولة؟</button>
+            <button class="chip prompt-chip">ما أهم الإصابات المؤثرة على الفانتزي الآن ومن البديل الأنسب؟</button>
+            <button class="chip prompt-chip">رشّح لي 3 لاعبين دفرنشال رخيصين للجولة القادمة</button>
+            <button class="chip prompt-chip">أي فرق أستثمر فيها للـ 5 جولات القادمة؟</button>
+          </div>
+          <div id="ai-chat-log" class="ai-chat-log"></div>
+          <form id="ai-chat-form" class="ai-chat-form">
+            <input type="text" id="ai-question-input" class="input" placeholder="اسأل أي سؤال عن الفانتزي (مثلاً: هل أبيع اللاعب X وأجيب Y؟)" />
+            <button type="submit" class="btn btn-primary">إرسال</button>
+          </form>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Mobile Bottom Navigation -->
+  <nav class="mobile-nav" aria-label="التنقل السريع">
+    <button class="mnav-btn active" data-tab="home"><span>🏠</span><small>الرئيسية</small></button>
+    <button class="mnav-btn" data-tab="squad"><span>⭐</span><small>التشكيلة</small></button>
+    <button class="mnav-btn" data-tab="captains"><span>👑</span><small>الكابتن</small></button>
+    <button class="mnav-btn" data-tab="injuries"><span>🚑</span><small>الإصابات</small></button>
+    <button class="mnav-btn" data-tab="tips"><span>💡</span><small>نصائح</small></button>
+    <button class="mnav-btn" data-tab="news"><span>📰</span><small>الأخبار</small></button>
+    <button class="mnav-btn" data-tab="ai"><span>✨</span><small>Gemini</small></button>
+  </nav>
+
+  <!-- Player Detail Modal -->
+  <div id="player-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close-modal="player-modal"></div>
+    <div class="modal-card">
+      <button class="modal-close" data-close-modal="player-modal">✕</button>
+      <div id="player-modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Gemini API Key Modal -->
+  <div id="key-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close-modal="key-modal"></div>
+    <div class="modal-card">
+      <button class="modal-close" data-close-modal="key-modal">✕</button>
+      <h3>🔑 إعداد مفتاح Gemini API (اختياري ومجاني)</h3>
+      <p class="muted small mt-8">
+        الموقع يعمل بالكامل مجاناً بدون أي مفتاح. لكن إذا أضفت مفتاحك المجاني من
+        <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>،
+        ستتفعل ميزة ترجمة وتلخيص الأخبار للعربي + النشرة الذكية + الشات مع خبير الفانتزي.
+      </p>
+      <p class="muted small mt-8">🔒 يُحفظ المفتاح محلياً في متصفحك فقط ولا يُخزّن في أي قاعدة بيانات.</p>
+      <div class="mt-16">
+        <label class="label" for="gemini-key-input">مفتاح Gemini API Key:</label>
+        <input type="password" id="gemini-key-input" class="input" placeholder="AIzaSy..." dir="ltr" />
+      </div>
+      <div class="modal-actions mt-16">
+        <button id="save-key-btn" class="btn btn-primary">حفظ المفتاح</button>
+        <button id="clear-key-btn" class="btn btn-ghost">مسح المفتاح</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

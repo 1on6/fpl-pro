@@ -1,0 +1,817 @@
+/* FPL Pro Arabia — Frontend Application */
+
+const state = {
+  fpl: null,
+  news: null,
+  newsTranslated: {}, // index (1-based) -> {title_ar, summary_ar, fpl_impact}
+  activeTab: "home",
+  activeNewsTag: "all",
+  countdownTimer: null,
+  autoRefreshTimer: null,
+  deferredInstallPrompt: null,
+  playerMap: new Map(),
+};
+
+const STORAGE_KEY_GEMINI = "fpl_pro_gemini_key";
+const FALLBACK_AVATAR = "data:image/svg+xml;utf8," + encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><rect width="80" height="80" fill="#142038"/><circle cx="40" cy="30" r="15" fill="#334155"/><path d="M16 74c3-16 14-24 24-24s21 8 24 24" fill="#334155"/></svg>`
+);
+
+function $(id) { return document.getElementById(id); }
+
+function esc(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function getGeminiKey() {
+  return (localStorage.getItem(STORAGE_KEY_GEMINI) || "").trim();
+}
+
+function updateKeyIndicator() {
+  const hasKey = !!getGeminiKey();
+  const dot = $("gemini-key-dot");
+  if (dot) dot.classList.toggle("connected", hasKey);
+}
+
+function showBanner(msg, isError = false) {
+  const el = $("status-banner");
+  if (!msg) {
+    el.classList.add("hidden");
+    return;
+  }
+  el.textContent = msg;
+  el.classList.toggle("error", isError);
+  el.classList.remove("hidden");
+}
+
+function formatNumber(n) {
+  return new Intl.NumberFormat("en-US").format(n || 0);
+}
+
+function formatTimeAgo(iso) {
+  if (!iso) return "";
+  const diffSec = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
+  if (diffSec < 60) return "الآن";
+  const mins = Math.floor(diffSec / 60);
+  if (mins < 60) return `قبل ${mins} د`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `قبل ${hrs} س`;
+  const days = Math.floor(hrs / 24);
+  return `قبل ${days} يوم`;
+}
+
+function formatFixtureShort(p) {
+  if (p.is_blank) return `<span class="fdr fdr-5">بدون مباراة</span>`;
+  return (p.gw_fixtures || [])
+    .map((f) => `<span class="fdr fdr-${f.difficulty}">${esc(f.opponent_short)} (${f.is_home ? "أرض" : "خارج"})</span>`)
+    .join(" ");
+}
+
+function statusPill(p) {
+  if (p.status === "i") return `<span class="pill pill-red">مصاب (${p.chance_of_playing}%)</span>`;
+  if (p.status === "s") return `<span class="pill pill-red">موقوف</span>`;
+  if (p.status === "d") return `<span class="pill pill-amber">شك (${p.chance_of_playing}%)</span>`;
+  if (p.status === "u" || p.status === "n") return `<span class="pill pill-red">غير متاح</span>`;
+  return `<span class="pill pill-green">${esc(p.play_tag_ar)}</span>`;
+}
+
+/* ---------------- Navigation ---------------- */
+function switchTab(tabId) {
+  state.activeTab = tabId;
+  document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${tabId}`));
+  document.querySelectorAll(".nav-btn, .mnav-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tabId));
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function bindNavigation() {
+  document.querySelectorAll("[data-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+  });
+  document.querySelectorAll("[data-tab-jump]").forEach((btn) => {
+    btn.addEventListener("click", () => switchTab(btn.dataset.tabJump));
+  });
+  document.querySelectorAll("[data-subtab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const target = btn.dataset.subtab;
+      document.querySelectorAll("[data-subtab]").forEach((b) => b.classList.toggle("active", b.dataset.subtab === target));
+      document.querySelectorAll(".subtab-panel").forEach((p) => p.classList.toggle("active", p.id === `subtab-${target}`));
+    });
+  });
+  document.querySelectorAll("[data-close-modal]").forEach((el) => {
+    el.addEventListener("click", () => $(el.dataset.closeModal).classList.add("hidden"));
+  });
+}
+
+/* ---------------- Data Fetching ---------------- */
+async function loadAllData(force = false) {
+  const refreshBtn = $("refresh-btn");
+  refreshBtn.disabled = true;
+  refreshBtn.textContent = "⏳ جاري التحديث...";
+  if (!state.fpl) showBanner("جاري جلب أحدث بيانات الدوري الإنجليزي والفانتزي...");
+
+  try {
+    const q = force ? "?refresh=1" : "";
+    const [fplRes, newsRes] = await Promise.all([
+      fetch(`/api/fpl${q}`),
+      fetch(`/api/news${q}`),
+    ]);
+
+    if (!fplRes.ok) {
+      const err = await fplRes.json().catch(() => ({}));
+      throw new Error(err.error || "تعذّر جلب بيانات الفانتزي");
+    }
+
+    state.fpl = await fplRes.json();
+    if (newsRes.ok) {
+      state.news = await newsRes.json();
+    }
+
+    indexPlayers(state.fpl);
+    renderAll();
+    showBanner("");
+  } catch (err) {
+    showBanner(`تنبيه: ${err.message}`, true);
+  } finally {
+    refreshBtn.disabled = false;
+    refreshBtn.textContent = "🔄 تحديث";
+  }
+}
+
+function indexPlayers(data) {
+  state.playerMap.clear();
+  const buckets = [
+    ...(data.top_players || []),
+    ...(data.captains || []),
+    ...(data.differential_captains || []),
+    ...(data.injuries || []),
+    ...(data.nailed_starters || []),
+    ...(data.rotation_risks || []),
+    ...(data.differentials || []),
+    ...(data.hot_transfers_in || []),
+    ...(data.hot_transfers_out || []),
+    ...(data.experts_squad?.bench || []),
+  ];
+  const xi = data.experts_squad?.starting_xi || {};
+  ["GKP", "DEF", "MID", "FWD"].forEach((k) => buckets.push(...(xi[k] || [])));
+  buckets.forEach((p) => {
+    if (p && p.id) state.playerMap.set(p.id, p);
+  });
+}
+
+/* ---------------- Countdown ---------------- */
+function startCountdown(deadlineIso) {
+  if (state.countdownTimer) clearInterval(state.countdownTimer);
+  if (!deadlineIso) return;
+  const target = new Date(deadlineIso).getTime();
+
+  $("deadline-exact").textContent = "الديدلاين: " + new Intl.DateTimeFormat("ar-SA", {
+    weekday: "long",
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(deadlineIso));
+
+  const tick = () => {
+    const diff = target - Date.now();
+    if (diff <= 0) {
+      $("cd-days").textContent = "00";
+      $("cd-hours").textContent = "00";
+      $("cd-mins").textContent = "00";
+      $("cd-secs").textContent = "00";
+      return;
+    }
+    const d = Math.floor(diff / 86400000);
+    const h = Math.floor((diff % 86400000) / 3600000);
+    const m = Math.floor((diff % 3600000) / 60000);
+    const s = Math.floor((diff % 60000) / 1000);
+    $("cd-days").textContent = String(d).padStart(2, "0");
+    $("cd-hours").textContent = String(h).padStart(2, "0");
+    $("cd-mins").textContent = String(m).padStart(2, "0");
+    $("cd-secs").textContent = String(s).padStart(2, "0");
+  };
+  tick();
+  state.countdownTimer = setInterval(tick, 1000);
+}
+
+/* ---------------- Rendering ---------------- */
+function renderAll() {
+  if (!state.fpl) return;
+  renderHome();
+  renderSquad();
+  renderCaptains();
+  renderInjuriesTab();
+  renderTipsTab();
+  renderNewsTab();
+}
+
+function renderHome() {
+  const d = state.fpl;
+  const gw = d.gameweek;
+  $("gw-header-sub").textContent = `الجولة ${gw.id} • تحديث تلقائي مباشر`;
+  $("hero-gw-pill").textContent = `الجولة ${gw.id} (${gw.name})`;
+  $("last-updated-label").textContent = `آخر تحديث: ${formatTimeAgo(d.updated_at)}`;
+  $("hero-title").textContent = `دليلك الشامل للجولة ${gw.id} في فانتزي الدوري الإنجليزي`;
+  $("gw-matches-title").textContent = `🏟️ مباريات الجولة ${gw.id}`;
+
+  startCountdown(gw.deadline_time);
+
+  $("hero-mini-stats").innerHTML = `
+    <div><strong style="color:var(--accent)">${gw.current_avg_score || "--"}</strong><div class="muted">متوسط النقاط</div></div>
+    <div><strong style="color:var(--gold)">${gw.current_highest_score || "--"}</strong><div class="muted">أعلى نقاط</div></div>
+    <div><strong>${formatNumber(gw.total_players_fpl)}</strong><div class="muted">مدرب فانتزي</div></div>
+  `;
+
+  const topCap = d.captains[0];
+  const topDiff = d.differentials[0];
+  const injSum = d.injuries_summary || {};
+  $("home-kpis").innerHTML = `
+    <div class="kpi-card">
+      <div class="kpi-icon">👑</div>
+      <div>
+        <div class="kpi-val">${topCap ? esc(topCap.web_name) : "--"}</div>
+        <div class="kpi-lbl">أفضل كابتن (${topCap ? topCap.projected_score + " نقطة متوقعة" : ""})</div>
+      </div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-icon">⭐</div>
+      <div>
+        <div class="kpi-val">${d.experts_squad.projected_points} نقطة</div>
+        <div class="kpi-lbl">توقع تشكيلة الخبراء (${d.experts_squad.formation})</div>
+      </div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-icon">🚑</div>
+      <div>
+        <div class="kpi-val" style="color:var(--danger)">${injSum.total_flagged || 0} لاعب</div>
+        <div class="kpi-lbl">${injSum.injured || 0} مصاب • ${injSum.doubtful || 0} شك • ${injSum.suspended || 0} موقوف</div>
+      </div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-icon">💎</div>
+      <div>
+        <div class="kpi-val" style="color:var(--accent-2)">${topDiff ? esc(topDiff.web_name) : "--"}</div>
+        <div class="kpi-lbl">دفرنشال الجولة (${topDiff ? topDiff.ownership + "% ملكية" : ""})</div>
+      </div>
+    </div>
+  `;
+
+  // Top 3 captains on home
+  $("home-top-captains").innerHTML = (d.captains || []).slice(0, 3).map((p, i) => `
+    <div class="list-row" onclick="openPlayerModal(${p.id})">
+      <div class="player-mini">
+        <img class="avatar" src="${esc(p.photo)}" onerror="this.src='${FALLBACK_AVATAR}'" alt="${esc(p.web_name)}" />
+        <div>
+          <div class="p-name">${i === 0 ? "👑 " : `#${i + 1} `}${esc(p.web_name)} <span class="muted small">(${esc(p.team_ar)})</span></div>
+          <div class="p-sub">فورمة ${p.form} • £${p.price}m • ${formatFixtureShort(p)}</div>
+        </div>
+      </div>
+      <div style="text-align:left">
+        <span class="pill pill-gold">${p.projected_score} نقطة</span>
+      </div>
+    </div>
+  `).join("");
+
+  // Urgent injuries on home
+  $("home-urgent-injuries").innerHTML = (d.injuries || []).slice(0, 4).map((p) => `
+    <div class="list-row" onclick="openPlayerModal(${p.id})">
+      <div class="player-mini">
+        <img class="avatar" src="${esc(p.photo)}" onerror="this.src='${FALLBACK_AVATAR}'" alt="${esc(p.web_name)}" />
+        <div style="min-width:0">
+          <div class="p-name">${esc(p.web_name)} <span class="muted small">(${esc(p.team_ar)} • ${p.ownership}%)</span></div>
+          <div class="p-sub" style="white-space:normal">${esc(p.news_ar || p.news || p.status_ar)}</div>
+        </div>
+      </div>
+      ${statusPill(p)}
+    </div>
+  `).join("");
+
+  // Home tips
+  $("home-tips").innerHTML = (d.tips || []).slice(0, 4).map(renderTipCard).join("");
+
+  // Matches
+  $("home-matches").innerHTML = (d.gw_matches || []).map((m) => {
+    const dt = m.kickoff_time
+      ? new Intl.DateTimeFormat("ar-SA", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(m.kickoff_time))
+      : "يُحدد لاحقاً";
+    const score = (m.finished || m.started) && m.home_score !== null ? `${m.home_score} - ${m.away_score}` : "VS";
+    return `
+      <div class="match-card">
+        <div class="match-time">${dt}</div>
+        <div class="match-teams">
+          <div class="m-team">
+            <img class="club-badge" src="${esc(m.home.badge)}" alt="" />
+            <span>${esc(m.home.ar_name)}</span>
+            <span class="fdr fdr-${m.home_fdr}">صعوبة ${m.home_fdr}</span>
+          </div>
+          <div class="m-vs">${score}</div>
+          <div class="m-team">
+            <img class="club-badge" src="${esc(m.away.badge)}" alt="" />
+            <span>${esc(m.away.ar_name)}</span>
+            <span class="fdr fdr-${m.away_fdr}">صعوبة ${m.away_fdr}</span>
+          </div>
+        </div>
+      </div>
+    `;
+  }).join("");
+}
+
+function renderTipCard(t) {
+  return `
+    <div class="tip-card">
+      <div class="tip-cat">${esc(t.category)}</div>
+      <div class="tip-title">${esc(t.title)}</div>
+      <div class="tip-body">${esc(t.body)}</div>
+    </div>
+  `;
+}
+
+/* ---------------- Experts Squad Pitch ---------------- */
+function renderPitchPlayer(p, capId, vcId) {
+  const badge = p.id === capId
+    ? `<div class="cap-badge c" title="كابتن">C</div>`
+    : p.id === vcId
+      ? `<div class="cap-badge vc" title="نائب كابتن">V</div>`
+      : "";
+  const fx = p.gw_fixtures?.[0];
+  const fxHtml = p.is_double
+    ? `<span class="fdr fdr-1">DGW ×2</span>`
+    : fx
+      ? `<span class="fdr fdr-${fx.difficulty}">${esc(fx.opponent_short)} (${fx.is_home ? "H" : "A"})</span>`
+      : `<span class="fdr fdr-5">BGW</span>`;
+
+  return `
+    <div class="pitch-player" onclick="openPlayerModal(${p.id})">
+      ${badge}
+      <img class="p-photo" src="${esc(p.photo)}" onerror="this.src='${FALLBACK_AVATAR}'" alt="${esc(p.web_name)}" />
+      <div class="pp-name">${esc(p.web_name)}</div>
+      <div class="pp-meta">
+        <img class="club-badge" style="width:15px;height:15px" src="${esc(p.team_badge)}" alt="" />
+        <span>£${p.price}m</span>
+      </div>
+      <div style="margin-top:4px">${fxHtml}</div>
+      <div class="pp-pts">${p.id === capId ? (p.projected_score * 2).toFixed(1) + " (×2)" : p.projected_score} نقطة</div>
+    </div>
+  `;
+}
+
+function renderSquad() {
+  const sq = state.fpl.experts_squad;
+  $("squad-meta-pills").innerHTML = `
+    <span class="pill pill-green">الخطة: ${esc(sq.formation)}</span>
+    <span class="pill pill-cyan">التكلفة: £${sq.total_cost}m</span>
+    <span class="pill pill-purple">البنك: £${sq.bank}m</span>
+    <span class="pill pill-gold">المتوقع: ${sq.projected_points} نقطة</span>
+  `;
+
+  const rows = ["GKP", "DEF", "MID", "FWD"];
+  $("pitch-rows").innerHTML = rows.map((pos) => `
+    <div class="pitch-row">
+      ${(sq.starting_xi[pos] || []).map((p) => renderPitchPlayer(p, sq.captain_id, sq.vice_captain_id)).join("")}
+    </div>
+  `).join("");
+
+  $("bench-row").innerHTML = (sq.bench || []).map((p) => renderPitchPlayer(p, null, null)).join("");
+}
+
+/* ---------------- Captains Tab ---------------- */
+function renderCaptains() {
+  const caps = state.fpl.captains || [];
+  const maxScore = Math.max(1, ...(caps.map((c) => c.captain_score) || [10]));
+
+  $("captains-podium").innerHTML = caps.map((p, idx) => {
+    const pct = Math.min(100, Math.round((p.captain_score / maxScore) * 100));
+    return `
+      <div class="captain-card ${idx === 0 ? "rank-1" : ""}" onclick="openPlayerModal(${p.id})">
+        <div class="rank-tag">${idx === 0 ? "👑 الخيار #1" : `المركز #${idx + 1}`}</div>
+        <div class="player-mini">
+          <img class="avatar" style="width:56px;height:56px" src="${esc(p.photo)}" onerror="this.src='${FALLBACK_AVATAR}'" alt="${esc(p.web_name)}" />
+          <div>
+            <div class="p-name" style="font-size:1.05rem">${esc(p.web_name)}</div>
+            <div class="p-sub">${esc(p.team_ar)} • ${esc(p.pos_ar)} • £${p.price}m • ملكية ${p.ownership}%</div>
+            <div style="margin-top:5px">${formatFixtureShort(p)} ${p.penalties ? '<span class="pill pill-cyan">ركلات جزاء</span>' : ""}</div>
+          </div>
+        </div>
+        <div class="score-bar-wrap">
+          <div class="score-bar-head">
+            <span>تقييم الكبتنة الذكي</span>
+            <strong style="color:var(--gold)">${p.projected_score} نقطة متوقعة</strong>
+          </div>
+          <div class="score-bar"><div class="score-bar-fill" style="width:${pct}%"></div></div>
+        </div>
+        <ul class="cap-reasons">
+          ${(p.captain_reasons || []).map((r) => `<li>${esc(r)}</li>`).join("")}
+        </ul>
+      </div>
+    `;
+  }).join("");
+
+  $("diff-captains-grid").innerHTML = (state.fpl.differential_captains || []).map((p) => `
+    <div class="inj-card" onclick="openPlayerModal(${p.id})">
+      <div class="player-mini">
+        <img class="avatar" src="${esc(p.photo)}" onerror="this.src='${FALLBACK_AVATAR}'" alt="" />
+        <div>
+          <div class="p-name">${esc(p.web_name)}</div>
+          <div class="p-sub">${esc(p.team_ar)} • ملكية ${p.ownership}% فقط</div>
+        </div>
+      </div>
+      <div style="margin-top:10px;display:flex;justify-content:space-between;align-items:center">
+        ${formatFixtureShort(p)}
+        <span class="pill pill-purple">${p.projected_score} نقطة</span>
+      </div>
+      <div class="muted small mt-8">${esc((p.captain_reasons || [])[0] || "")}</div>
+    </div>
+  `).join("");
+}
+
+/* ---------------- Injuries & Starters Tab ---------------- */
+function renderInjuriesTab() {
+  const d = state.fpl;
+  $("cnt-inj").textContent = (d.injuries || []).length;
+
+  // Populate clubs select once
+  const clubSel = $("inj-club-filter");
+  if (clubSel.options.length <= 1) {
+    (d.teams || []).forEach((t) => {
+      const opt = document.createElement("option");
+      opt.value = String(t.id);
+      opt.textContent = t.ar_name;
+      clubSel.appendChild(opt);
+    });
+  }
+
+  renderFilteredInjuries();
+
+  const playerAvailabilityCard = (p, isWarn = false) => `
+    <div class="inj-card" onclick="openPlayerModal(${p.id})">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+        <div class="player-mini">
+          <img class="avatar" src="${esc(p.photo)}" onerror="this.src='${FALLBACK_AVATAR}'" alt="" />
+          <div>
+            <div class="p-name">${esc(p.web_name)}</div>
+            <div class="p-sub">${esc(p.team_ar)} • ${esc(p.pos_ar)} • £${p.price}m</div>
+          </div>
+        </div>
+        <span class="pill ${isWarn ? "pill-amber" : "pill-green"}">${p.play_probability}%</span>
+      </div>
+      <div style="margin-top:10px;display:flex;justify-content:space-between;align-items:center;font-size:0.8rem">
+        <span>${esc(p.play_tag_ar)} (${p.starts} أساسي / ${p.minutes} د)</span>
+        ${formatFixtureShort(p)}
+      </div>
+      ${p.news_ar ? `<div class="inj-news-ar">${esc(p.news_ar)}</div>` : ""}
+    </div>
+  `;
+
+  $("nailed-grid").innerHTML = (d.nailed_starters || []).map((p) => playerAvailabilityCard(p, false)).join("");
+  $("rotation-grid").innerHTML = (d.rotation_risks || []).map((p) => playerAvailabilityCard(p, true)).join("");
+}
+
+function renderFilteredInjuries() {
+  if (!state.fpl) return;
+  const q = ($("inj-search").value || "").trim().toLowerCase();
+  const club = $("inj-club-filter").value;
+  const st = $("inj-status-filter").value;
+
+  const filtered = (state.fpl.injuries || []).filter((p) => {
+    if (club !== "all" && String(p.team_id) !== club) return false;
+    if (st !== "all" && p.status !== st) return false;
+    if (q) {
+      const hay = `${p.web_name} ${p.full_name} ${p.team_name} ${p.team_ar} ${p.news} ${p.news_ar}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  if (!filtered.length) {
+    $("injuries-list").innerHTML = `<div class="card muted">لا توجد نتائج مطابقة للفلتر المحدد.</div>`;
+    return;
+  }
+
+  $("injuries-list").innerHTML = filtered.map((p) => `
+    <div class="inj-card" onclick="openPlayerModal(${p.id})">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
+        <div class="player-mini">
+          <img class="avatar" src="${esc(p.photo)}" onerror="this.src='${FALLBACK_AVATAR}'" alt="" />
+          <div>
+            <div class="p-name">${esc(p.web_name)}</div>
+            <div class="p-sub">${esc(p.team_ar)} • £${p.price}m • ملكية ${p.ownership}%</div>
+          </div>
+        </div>
+        ${statusPill(p)}
+      </div>
+      <div class="inj-news-ar">${esc(p.news_ar || p.status_ar)}</div>
+      ${p.news ? `<div class="inj-news-en">${esc(p.news)}</div>` : ""}
+    </div>
+  `).join("");
+}
+
+/* ---------------- Tips & Fixture Ticker ---------------- */
+function renderTipsTab() {
+  const d = state.fpl;
+  $("tips-full-grid").innerHTML = (d.tips || []).map(renderTipCard).join("");
+
+  $("differentials-grid").innerHTML = (d.differentials || []).map((p) => `
+    <div class="inj-card" onclick="openPlayerModal(${p.id})">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <div class="player-mini">
+          <img class="avatar" src="${esc(p.photo)}" onerror="this.src='${FALLBACK_AVATAR}'" alt="" />
+          <div>
+            <div class="p-name">${esc(p.web_name)}</div>
+            <div class="p-sub">${esc(p.team_ar)} • ${esc(p.pos_ar)} • £${p.price}m</div>
+          </div>
+        </div>
+        <span class="pill pill-cyan">ملكية ${p.ownership}%</span>
+      </div>
+      <div style="margin-top:10px;display:flex;justify-content:space-between;align-items:center">
+        ${formatFixtureShort(p)}
+        <span class="pill pill-green">${p.projected_score} نقطة متوقعة</span>
+      </div>
+    </div>
+  `).join("");
+
+  const transferRow = (p, isIn) => `
+    <div class="list-row" onclick="openPlayerModal(${p.id})">
+      <div class="player-mini">
+        <img class="avatar" src="${esc(p.photo)}" onerror="this.src='${FALLBACK_AVATAR}'" alt="" />
+        <div>
+          <div class="p-name">${esc(p.web_name)} <span class="muted small">(${esc(p.team_ar)})</span></div>
+          <div class="p-sub">£${p.price}m • فورمة ${p.form} • ${formatFixtureShort(p)}</div>
+        </div>
+      </div>
+      <span class="pill ${isIn ? "pill-green" : "pill-red"}">${isIn ? "+" : "-"}${formatNumber(isIn ? p.transfers_in : p.transfers_out)}</span>
+    </div>
+  `;
+
+  $("transfers-in-list").innerHTML = (d.hot_transfers_in || []).slice(0, 7).map((p) => transferRow(p, true)).join("");
+  $("transfers-out-list").innerHTML = (d.hot_transfers_out || []).slice(0, 7).map((p) => transferRow(p, false)).join("");
+
+  // Fixture Ticker Table
+  const gwId = d.gameweek.id;
+  const gws = [gwId, gwId + 1, gwId + 2, gwId + 3, gwId + 4];
+  const thead = `<thead><tr><th>النادي</th><th>متوسط الصعوبة</th>${gws.map((g) => `<th>GW ${g}</th>`).join("")}</tr></thead>`;
+  const tbody = (d.fixture_ticker || []).map((t) => {
+    const cells = gws.map((g) => {
+      const fxs = (t.fixtures || []).filter((x) => x.event === g);
+      if (!fxs.length) return `<td><span class="fdr fdr-5">BGW</span></td>`;
+      return `<td>${fxs.map((f) => `<span class="fdr fdr-${f.difficulty}" style="margin:1px">${esc(f.opponent_short)} (${f.is_home ? "H" : "A"})</span>`).join("<br>")}</td>`;
+    }).join("");
+    return `
+      <tr>
+        <td><img class="club-badge" src="${esc(t.badge)}" alt="" /> ${esc(t.ar_name)}</td>
+        <td><strong>${t.avg_fdr_5}</strong></td>
+        ${cells}
+      </tr>
+    `;
+  }).join("");
+
+  $("ticker-table").innerHTML = thead + `<tbody>${tbody}</tbody>`;
+}
+
+/* ---------------- News Tab ---------------- */
+function renderNewsTab() {
+  const articles = state.news?.articles || [];
+  const filtered = state.activeNewsTag === "all"
+    ? articles
+    : articles.filter((a) => a.tag === state.activeNewsTag);
+
+  if (!filtered.length) {
+    $("news-grid").innerHTML = `<div class="card muted">لا توجد أخبار متوفرة في هذا التصنيف حالياً.</div>`;
+    return;
+  }
+
+  $("news-grid").innerHTML = filtered.map((a) => {
+    const origIdx = articles.indexOf(a) + 1;
+    const tr = state.newsTranslated[origIdx];
+    return `
+      <article class="news-card">
+        ${a.image ? `<img class="news-thumb" src="${esc(a.image)}" loading="lazy" alt="" onerror="this.remove()" />` : ""}
+        <div class="news-body">
+          <div class="news-meta">
+            <span class="pill pill-cyan">${esc(a.tag)}</span>
+            <span>${esc(a.source_ar)} • ${formatTimeAgo(a.published_at)}</span>
+          </div>
+          <a class="news-title" href="${esc(a.link)}" target="_blank" rel="noopener">
+            ${tr ? esc(tr.title_ar) : esc(a.title)}
+          </a>
+          <p class="news-summary">${tr ? esc(tr.summary_ar) : esc(a.summary)}</p>
+          ${tr?.fpl_impact ? `<div class="news-impact">⚽ تأثير الفانتزي: ${esc(tr.fpl_impact)}</div>` : ""}
+        </div>
+      </article>
+    `;
+  }).join("");
+}
+
+/* ---------------- Player Modal ---------------- */
+window.openPlayerModal = function (playerId) {
+  const p = state.playerMap.get(playerId);
+  if (!p) return;
+  const upcomingHtml = (p.upcoming_fixtures || []).map((f) =>
+    `<span class="fdr fdr-${f.difficulty}" style="margin:2px">GW${f.event}: ${esc(f.opponent_ar)} (${f.is_home ? "أرض" : "خارج"})</span>`
+  ).join(" ");
+
+  $("player-modal-body").innerHTML = `
+    <div class="player-mini" style="gap:14px">
+      <img class="avatar" style="width:74px;height:86px;border-radius:14px" src="${esc(p.photo)}" onerror="this.src='${FALLBACK_AVATAR}'" alt="" />
+      <div>
+        <h3 style="font-size:1.3rem">${esc(p.full_name || p.web_name)}</h3>
+        <div class="muted">${esc(p.team_ar)} • ${esc(p.pos_ar)} • السعر £${p.price}m</div>
+        <div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:6px">
+          ${statusPill(p)}
+          <span class="pill pill-cyan">احتمالية المشاركة: ${p.play_probability}%</span>
+          ${p.penalties ? '<span class="pill pill-gold">مسدد ركلات الجزاء</span>' : ""}
+          ${p.set_pieces ? '<span class="pill pill-purple">ركلات ثابتة</span>' : ""}
+        </div>
+      </div>
+    </div>
+
+    ${p.news ? `<div class="info-strip warn mt-16"><strong>آخر خبر طبي/إداري:</strong> ${esc(p.news_ar)}<div class="inj-news-en">${esc(p.news)}</div></div>` : ""}
+
+    <div class="modal-stats-grid">
+      <div class="stat-box"><strong>${p.projected_score}</strong><span>توقع الجولة القادمة</span></div>
+      <div class="stat-box"><strong>${p.total_points}</strong><span>إجمالي النقاط</span></div>
+      <div class="stat-box"><strong>${p.form}</strong><span>الفورمة الحالية</span></div>
+      <div class="stat-box"><strong>${p.goals} / ${p.assists}</strong><span>أهداف / صناعة</span></div>
+      <div class="stat-box"><strong>${p.xgi}</strong><span>إجمالي xGI</span></div>
+      <div class="stat-box"><strong>${p.ownership}%</strong><span>نسبة الملكية</span></div>
+    </div>
+
+    <div class="mt-16">
+      <div class="label">المباريات القادمة:</div>
+      <div style="display:flex;flex-wrap:wrap;gap:4px">${upcomingHtml || '<span class="muted">لا توجد مباريات مجدولة</span>'}</div>
+    </div>
+  `;
+  $("player-modal").classList.remove("hidden");
+};
+
+/* ---------------- Gemini AI Actions ---------------- */
+async function callAI(action, question = "") {
+  const key = getGeminiKey();
+  const headers = { "Content-Type": "application/json" };
+  if (key) headers["X-Gemini-Key"] = key;
+
+  const res = await fetch("/api/ai", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ action, question }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    if (res.status === 400 && (data.error || "").includes("مفتاح Gemini")) {
+      openKeyModal();
+    }
+    throw new Error(data.error || "فشل الاتصال بـ Gemini API");
+  }
+  return data;
+}
+
+function openKeyModal() {
+  $("gemini-key-input").value = getGeminiKey();
+  $("key-modal").classList.remove("hidden");
+}
+
+function bindEvents() {
+  $("refresh-btn").addEventListener("click", () => loadAllData(true));
+  $("gemini-key-btn").addEventListener("click", openKeyModal);
+  $("open-key-modal-2").addEventListener("click", openKeyModal);
+
+  $("save-key-btn").addEventListener("click", () => {
+    const val = ($("gemini-key-input").value || "").trim();
+    if (val) localStorage.setItem(STORAGE_KEY_GEMINI, val);
+    else localStorage.removeItem(STORAGE_KEY_GEMINI);
+    updateKeyIndicator();
+    $("key-modal").classList.add("hidden");
+    showBanner(val ? "✅ تم حفظ مفتاح Gemini API محلياً في متصفحك بنجاح." : "تم مسح مفتاح Gemini API.");
+    setTimeout(() => showBanner(""), 3500);
+  });
+
+  $("clear-key-btn").addEventListener("click", () => {
+    localStorage.removeItem(STORAGE_KEY_GEMINI);
+    $("gemini-key-input").value = "";
+    updateKeyIndicator();
+    $("key-modal").classList.add("hidden");
+  });
+
+  $("inj-search").addEventListener("input", renderFilteredInjuries);
+  $("inj-club-filter").addEventListener("change", renderFilteredInjuries);
+  $("inj-status-filter").addEventListener("change", renderFilteredInjuries);
+
+  document.querySelectorAll("#news-tag-filters .chip").forEach((c) => {
+    c.addEventListener("click", () => {
+      state.activeNewsTag = c.dataset.tag;
+      document.querySelectorAll("#news-tag-filters .chip").forEach((x) => x.classList.toggle("active", x === c));
+      renderNewsTab();
+    });
+  });
+
+  // Translate News via Gemini
+  $("translate-news-btn").addEventListener("click", async () => {
+    const btn = $("translate-news-btn");
+    const st = $("news-translate-status");
+    btn.disabled = true;
+    btn.textContent = "⏳ جاري الترجمة والتلخيص...";
+    st.classList.add("hidden");
+    try {
+      const res = await callAI("translate_news");
+      if (Array.isArray(res.items) && res.items.length) {
+        res.items.forEach((item) => {
+          state.newsTranslated[item.index] = item;
+        });
+        renderNewsTab();
+        st.textContent = `✅ تم ترجمة وتلخيص ${res.items.length} خبراً مع تحليل تأثيرها على الفانتزي!`;
+        st.classList.remove("error", "hidden");
+      } else if (res.text) {
+        st.textContent = res.text;
+        st.classList.remove("error", "hidden");
+      }
+    } catch (err) {
+      st.textContent = err.message;
+      st.classList.add("error");
+      st.classList.remove("hidden");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "✨ ترجم ولخّص الأخبار للعربي بـ Gemini";
+    }
+  });
+
+  // Generate AI Briefing
+  $("gen-briefing-btn").addEventListener("click", async () => {
+    const btn = $("gen-briefing-btn");
+    const out = $("ai-briefing-output");
+    btn.disabled = true;
+    btn.textContent = "⏳ جاري التحليل...";
+    out.textContent = "يقوم خبير Gemini الآن بقراءة بيانات الجولة الحية وكتابة النشرة...";
+    try {
+      const res = await callAI("briefing");
+      out.textContent = res.text;
+    } catch (err) {
+      out.innerHTML = `<span style="color:#fda4af">${esc(err.message)}</span>`;
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "✨ توليد النشرة الآن";
+    }
+  });
+
+  // Ask AI Chat
+  const submitQuestion = async (q) => {
+    if (!q.trim()) return;
+    const log = $("ai-chat-log");
+    log.innerHTML += `<div class="chat-bubble user">${esc(q)}</div>`;
+    const thinkingId = "thinking-" + Date.now();
+    log.innerHTML += `<div id="${thinkingId}" class="chat-bubble bot muted">⏳ جاري تحليل بيانات الجولة والإجابة...</div>`;
+    log.scrollTop = log.scrollHeight;
+    $("ai-question-input").value = "";
+    try {
+      const res = await callAI("ask", q);
+      $(thinkingId).classList.remove("muted");
+      $(thinkingId).textContent = res.text;
+    } catch (err) {
+      $(thinkingId).style.color = "#fda4af";
+      $(thinkingId).textContent = err.message;
+    }
+    log.scrollTop = log.scrollHeight;
+  };
+
+  $("ai-chat-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    submitQuestion($("ai-question-input").value);
+  });
+
+  document.querySelectorAll(".prompt-chip").forEach((chip) => {
+    chip.addEventListener("click", () => submitQuestion(chip.textContent));
+  });
+}
+
+/* ---------------- PWA Registration ---------------- */
+function initPWA() {
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  }
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    state.deferredInstallPrompt = e;
+    $("install-pwa-btn").classList.remove("hidden");
+  });
+  $("install-pwa-btn").addEventListener("click", async () => {
+    if (!state.deferredInstallPrompt) return;
+    state.deferredInstallPrompt.prompt();
+    await state.deferredInstallPrompt.userChoice;
+    state.deferredInstallPrompt = null;
+    $("install-pwa-btn").classList.add("hidden");
+  });
+}
+
+/* ---------------- Boot ---------------- */
+document.addEventListener("DOMContentLoaded", () => {
+  bindNavigation();
+  bindEvents();
+  updateKeyIndicator();
+  initPWA();
+  loadAllData(false);
+
+  // Auto-refresh live data every 5 minutes
+  state.autoRefreshTimer = setInterval(() => loadAllData(false), 5 * 60 * 1000);
+});
