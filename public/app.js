@@ -8,6 +8,7 @@ const state = {
   expertsTranslated: {}, // index (1-based) -> {title_ar, summary_ar, takeaway}
   activeTab: "home",
   activeSquadMode: "experts", // experts | free_hit | wildcard
+  activeSquadVariant: 0,      // 0, 1, 2 for free_hit & wildcard
   activeCsPos: "all",
   activeExpertsTopic: "all",
   activeNewsTag: "all",
@@ -251,12 +252,12 @@ function indexPlayers(data) {
     ...(data.hot_transfers_in || []),
     ...(data.hot_transfers_out || []),
   ];
-  const allSquads = data.squads ? Object.values(data.squads) : [data.experts_squad];
+  const allSquads = data.squads ? [data.squads.experts, ...(data.squads.free_hit_list || []), ...(data.squads.wildcard_list || [])] : [data.experts_squad];
   allSquads.forEach((sq) => {
     if (!sq) return;
-    buckets.push(...(sq.bench || []));
+    (sq.bench || []).forEach((p) => { if (p && typeof p === "object" && p.id) buckets.push(p); });
     const xi = sq.starting_xi || {};
-    ["GKP", "DEF", "MID", "FWD"].forEach((k) => buckets.push(...(xi[k] || [])));
+    ["GKP", "DEF", "MID", "FWD"].forEach((k) => (xi[k] || []).forEach((p) => { if (p && typeof p === "object" && p.id) buckets.push(p); }));
   });
   buckets.forEach((p) => {
     if (p && p.id) state.playerMap.set(p.id, p);
@@ -463,8 +464,50 @@ function renderPitchPlayer(p, capId, vcId) {
   `;
 }
 
+function resolveSquadPlayer(item) {
+  if (!item) return null;
+  if (typeof item === "object") return item;
+  return state.playerMap.get(item) || null;
+}
+
 function renderSquad() {
-  const sq = state.fpl.squads?.[state.activeSquadMode] || state.fpl.experts_squad;
+  const squads = state.fpl.squads || {};
+  const variantBar = $("squad-variant-bar");
+  let sq = state.fpl.experts_squad;
+
+  if (state.activeSquadMode === "free_hit") {
+    const list = squads.free_hit_list || (squads.free_hit ? [squads.free_hit] : []);
+    if (state.activeSquadVariant >= list.length) state.activeSquadVariant = 0;
+    sq = list[state.activeSquadVariant] || sq;
+    if (variantBar && list.length > 1) {
+      variantBar.classList.remove("hidden");
+      variantBar.innerHTML = list.map((v, idx) => `
+        <button class="variant-btn ${idx === state.activeSquadVariant ? "active" : ""}" onclick="selectSquadVariant(${idx})">
+          ${esc(v.short_tab || `فري هيت #${idx + 1}`)} • ${v.formation} (${v.projected_points} ن)
+        </button>
+      `).join("");
+    } else if (variantBar) {
+      variantBar.classList.add("hidden");
+    }
+  } else if (state.activeSquadMode === "wildcard") {
+    const list = squads.wildcard_list || (squads.wildcard ? [squads.wildcard] : []);
+    if (state.activeSquadVariant >= list.length) state.activeSquadVariant = 0;
+    sq = list[state.activeSquadVariant] || sq;
+    if (variantBar && list.length > 1) {
+      variantBar.classList.remove("hidden");
+      variantBar.innerHTML = list.map((v, idx) => `
+        <button class="variant-btn ${idx === state.activeSquadVariant ? "active" : ""}" onclick="selectSquadVariant(${idx})">
+          ${esc(v.short_tab || `وايلد كارد #${idx + 1}`)} • ${v.formation} (صعوبة ${v.avg_fdr_5})
+        </button>
+      `).join("");
+    } else if (variantBar) {
+      variantBar.classList.add("hidden");
+    }
+  } else {
+    sq = squads.experts || state.fpl.experts_squad;
+    if (variantBar) variantBar.classList.add("hidden");
+  }
+
   if (!sq) return;
 
   const modeIcons = { experts: "⭐", free_hit: "⚡", wildcard: "🃏" };
@@ -493,12 +536,17 @@ function renderSquad() {
   const rows = ["GKP", "DEF", "MID", "FWD"];
   $("pitch-rows").innerHTML = rows.map((pos) => `
     <div class="pitch-row">
-      ${(sq.starting_xi[pos] || []).map((p) => renderPitchPlayer(p, sq.captain_id, sq.vice_captain_id)).join("")}
+      ${(sq.starting_xi[pos] || []).map(resolveSquadPlayer).filter(Boolean).map((p) => renderPitchPlayer(p, sq.captain_id, sq.vice_captain_id)).join("")}
     </div>
   `).join("");
 
-  $("bench-row").innerHTML = (sq.bench || []).map((p) => renderPitchPlayer(p, null, null)).join("");
+  $("bench-row").innerHTML = (sq.bench || []).map(resolveSquadPlayer).filter(Boolean).map((p) => renderPitchPlayer(p, null, null)).join("");
 }
+
+window.selectSquadVariant = function (idx) {
+  state.activeSquadVariant = idx;
+  renderSquad();
+};
 
 /* ---------------- All Players Explorer ---------------- */
 function renderPlayersExplorer() {
@@ -1157,6 +1205,7 @@ function bindEvents() {
   document.querySelectorAll("[data-squad-mode]").forEach((btn) => {
     btn.addEventListener("click", () => {
       state.activeSquadMode = btn.dataset.squadMode;
+      state.activeSquadVariant = 0;
       document.querySelectorAll("[data-squad-mode]").forEach((b) => b.classList.toggle("active", b === btn));
       renderSquad();
     });

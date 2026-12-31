@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Tajawal:wght@500;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=10" />
+  <link rel="stylesheet" href="/styles.css?v=11" />
 </head>
 <body>
   <!-- Top Header -->
@@ -122,13 +122,15 @@
       </div>
     </section>
 
-    <!-- TAB 2: SQUADS (EXPERTS / FREE HIT / WILDCARD) -->
+    <!-- TAB 2: SQUADS (EXPERTS / 3 FREE HIT / 3 WILDCARD) -->
     <section id="tab-squad" class="tab-panel">
       <div class="squad-mode-bar" id="squad-mode-bar">
         <button class="mode-btn active" data-squad-mode="experts">⭐ تشكيلة الخبراء</button>
-        <button class="mode-btn" data-squad-mode="free_hit">⚡ فري هيت (Free Hit)</button>
-        <button class="mode-btn" data-squad-mode="wildcard">🃏 وايلد كارد (Wildcard)</button>
+        <button class="mode-btn" data-squad-mode="free_hit">⚡ فري هيت (3 تشكيلات)</button>
+        <button class="mode-btn" data-squad-mode="wildcard">🃏 وايلد كارد (3 تشكيلات)</button>
       </div>
+
+      <div class="squad-variant-bar hidden" id="squad-variant-bar"></div>
 
       <div class="section-header">
         <div>
@@ -528,6 +530,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=10"></script>
+  <script src="/app.js?v=11"></script>
 </body>
 </html>

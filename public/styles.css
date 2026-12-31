@@ -1242,6 +1242,35 @@ a:hover { text-decoration: underline; }
   box-shadow: 0 6px 18px rgba(0, 255, 135, 0.16);
 }
 
+.squad-variant-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.variant-btn {
+  flex: 1;
+  min-width: 140px;
+  background: var(--card-2);
+  border: 1px solid var(--border);
+  color: #cbd5e1;
+  font-family: inherit;
+  font-weight: 700;
+  font-size: 0.82rem;
+  padding: 9px 12px;
+  border-radius: 12px;
+  cursor: pointer;
+  transition: all 0.2s;
+  text-align: center;
+}
+.variant-btn:hover { border-color: var(--gold); color: var(--text); }
+.variant-btn.active {
+  background: rgba(251, 191, 36, 0.16);
+  color: #fcd34d;
+  border-color: rgba(251, 191, 36, 0.55);
+}
+
 /* All Players Explorer */
 .players-filters-grid {
   display: grid;

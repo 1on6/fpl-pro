@@ -535,30 +535,80 @@ def _build_squad_by_mode(players: List[Dict[str, Any]], mode: str = "experts") -
     """
     Builds a £100.0m valid 15-man FPL squad (2 GK, 5 DEF, 5 MID, 3 FWD, max 3/club) for:
       - 'experts': balanced GW optimal XI
-      - 'free_hit': ultra-cheap bench so maximum £ goes into THIS single GW explosive XI
-      - 'wildcard': deep playable 15-man squad targeting the best next-5-GW fixtures & nailed starters
+      - 'free_hit' / 'free_hit_safe': ultra-cheap bench, highest single-GW projected XI
+      - 'free_hit_attack': heavy attacking 3-4-3 / 3-5-2 prioritizing high xGI MIDs & FWDs
+      - 'free_hit_diff': explosive differential Free Hit (<20% ownership focus)
+      - 'wildcard' / 'wildcard_balanced': balanced 15-man squad for next 5 GWs
+      - 'wildcard_defense': Big-at-the-Back & Clean Sheet specialists (4-4-2 / 4-3-3 / 5-3-2)
+      - 'wildcard_value': high value-per-million & differentials with £1.5m+ bank flexibility
     """
-    if mode == "free_hit":
-        score_key = "free_hit_score"
+    score_fn = lambda x: x["projected_score"]
+    allowed_formations = [(3, 4, 3), (3, 5, 2), (4, 4, 2), (4, 3, 3), (4, 5, 1), (5, 3, 2), (5, 4, 1)]
+    budget_limit = 100.0
+    bench_mode = "balanced"
+    price_penalty = 0.11
+
+    if mode in ("free_hit", "free_hit_safe"):
+        score_fn = lambda x: x["free_hit_score"]
         pool = [p for p in players if p["play_probability"] >= 75 and not p["is_blank"]]
         bench_mode = "cheapest"
         price_penalty = 0.04
-        title_ar = "تشكيلة الفري هيت (Free Hit)"
-        subtitle_ar = "مبنية لجولة واحدة فقط: أرخص دكة ممكنة لضخ كامل الميزانية في أقوى 11 لاعب أساسي لأعلى سقف نقاط هذه الجولة."
-    elif mode == "wildcard":
-        score_key = "wildcard_score"
+        title_ar = "فري هيت #1 — التشكيلة الآمنة (أعلى نقاط)"
+        subtitle_ar = "مبنية لجولة واحدة فقط: أرخص دكة ممكنة لضخ كامل الميزانية في أضمن وأعلى 11 لاعب متوقعين للنقاط."
+        short_tab = "1️⃣ الآمنة (أعلى نقاط)"
+    elif mode == "free_hit_attack":
+        score_fn = lambda x: x["free_hit_score"] * (1.22 if x["pos_id"] in (3, 4) else 0.78) + (x["xgi_per_90"] * 2.2 if x["pos_id"] in (3, 4) else 0.0)
+        pool = [p for p in players if p["play_probability"] >= 75 and not p["is_blank"]]
+        bench_mode = "cheapest"
+        price_penalty = 0.02
+        allowed_formations = [(3, 4, 3), (3, 5, 2)]
+        title_ar = "فري هيت #2 — الهجومية النارية (3-4-3 / 3-5-2)"
+        subtitle_ar = "دفاع اقتصادي لصب كامل الميزانية في أقوى خط وسط وثلاثي هجوم بأعلى خطورة تهديفية (xGI) للجولة."
+        short_tab = "2️⃣ الهجومية النارية"
+    elif mode == "free_hit_diff":
+        score_fn = lambda x: x["free_hit_score"] * (1.30 if x["ownership"] < 12.0 else (1.12 if x["ownership"] < 22.0 else 0.72))
+        pool = [p for p in players if p["play_probability"] >= 75 and not p["is_blank"] and p["ownership"] < 28.0]
+        if len(pool) < 40:
+            pool = [p for p in players if p["play_probability"] >= 75 and not p["is_blank"]]
+        bench_mode = "cheapest"
+        price_penalty = 0.05
+        title_ar = "فري هيت #3 — الدفرنشال والمخاطرة الذكية"
+        subtitle_ar = "تركز على نجوم بنسبة ملكية منخفضة وسقف نقاط عالٍ لقلب الطاولة وتقليص الفارق في دوريك المصغّر."
+        short_tab = "3️⃣ دفرنشال ومخاطرة"
+    elif mode in ("wildcard", "wildcard_balanced"):
+        score_fn = lambda x: x["wildcard_score"]
         pool = [p for p in players if p["play_probability"] >= 78 and p["status"] == "a"]
         bench_mode = "playable"
         price_penalty = 0.14
-        title_ar = "تشكيلة الوايلد كارد (Wildcard)"
-        subtitle_ar = "مبنية للـ 5 جولات القادمة: أفضل جدول مباريات + أساسيين مضمونين + دكة بدلاء فعّالة تشارك أساسياً."
+        title_ar = "وايلد كارد #1 — المتوازنة (للـ 5 جولات القادمة)"
+        subtitle_ar = "أفضل توازن طويل المدى: جدول مباريات سهل للـ 5 جولات القادمة + أساسيين مضمونين + دكة بدلاء قوية."
+        short_tab = "1️⃣ المتوازنة (5 جولات)"
+    elif mode == "wildcard_defense":
+        score_fn = lambda x: x["wildcard_score"] * (1.28 if x["pos_id"] in (1, 2) else 0.92) + ((x.get("cs_prob", 0) / 22.0) if x["pos_id"] in (1, 2) else 0.0)
+        pool = [p for p in players if p["play_probability"] >= 80 and p["status"] == "a"]
+        bench_mode = "playable"
+        price_penalty = 0.12
+        allowed_formations = [(4, 4, 2), (4, 3, 3), (5, 3, 2), (5, 4, 1)]
+        title_ar = "وايلد كارد #2 — الدفاع الحديدي والكلين شيت"
+        subtitle_ar = "تشكيلة تعتمد على 4–5 مدافعين وأقوى الحراس من فرق الكلين شيت والجدول السهل مع أظهرة هجومية."
+        short_tab = "2️⃣ الدفاع والكلين شيت"
+    elif mode == "wildcard_value":
+        score_fn = lambda x: x["wildcard_score"] * (1.20 if x["ownership"] < 18.0 else 0.95) + ((x["ppg"] / max(4.0, x["price"])) * 2.4)
+        pool = [p for p in players if p["play_probability"] >= 78 and p["status"] == "a"]
+        bench_mode = "playable"
+        budget_limit = 98.2  # Keeps ~£1.8m+ in bank for flexible transfers!
+        price_penalty = 0.22
+        title_ar = "وايلد كارد #3 — القيمة والدفرنشال + سيولة بالبنك"
+        subtitle_ar = "أعلى قيمة مقابل السعر مع مواهب منخفضة الملكية، وتترك لك ~£2m في البنك لمرونة التبديلات القادمة."
+        short_tab = "3️⃣ القيمة والسيولة"
     else:
-        score_key = "projected_score"
+        score_fn = lambda x: x["projected_score"]
         pool = [p for p in players if p["play_probability"] >= 70 and not p["is_blank"]]
         bench_mode = "balanced"
         price_penalty = 0.11
         title_ar = "تشكيلة الخبراء المثالية"
         subtitle_ar = "متوازنة ضمن ميزانية £100m وبحد أقصى 3 لاعبين من نفس النادي بناءً على التوقعات، الفورمة، xGI وصعوبة المباريات."
+        short_tab = "الخبراء"
 
     if len(pool) < 40:
         pool = [p for p in players if p["status"] in ("a", "d")]
@@ -568,9 +618,8 @@ def _build_squad_by_mode(players: List[Dict[str, Any]], mode: str = "experts") -
         by_pos[p["pos_id"]].append(p)
 
     for pos in by_pos:
-        by_pos[pos].sort(key=lambda x: (x[score_key], x["total_points"]), reverse=True)
+        by_pos[pos].sort(key=lambda x: (score_fn(x), x["total_points"]), reverse=True)
 
-    budget_limit = 100.0
     squad: List[Dict[str, Any]] = []
     used_ids = set()
     team_counts: Dict[int, int] = {}
@@ -586,11 +635,10 @@ def _build_squad_by_mode(players: List[Dict[str, Any]], mode: str = "experts") -
 
     # 1) Pick 4 bench slots according to strategy
     if bench_mode == "cheapest":
-        # Free Hit: pick the absolute cheapest legal players from ALL players to maximize XI budget!
         for pos in (1, 2, 3, 4):
             cands = sorted(
                 [p for p in players if p["pos_id"] == pos],
-                key=lambda x: (x["price"], -x["play_probability"], -x[score_key]),
+                key=lambda x: (x["price"], -x["play_probability"], -score_fn(x)),
             )
             for c in cands:
                 if can_add(c, budget_limit):
@@ -599,7 +647,6 @@ def _build_squad_by_mode(players: List[Dict[str, Any]], mode: str = "experts") -
                     team_counts[c["team_id"]] = team_counts.get(c["team_id"], 0) + 1
                     break
     elif bench_mode == "playable":
-        # Wildcard: pick cheap but nailed/playing bench assets
         wc_bench = [(1, 4.7), (2, 4.7), (3, 5.6), (4, 6.0)]
         for pos, max_p in wc_bench:
             cands = [p for p in by_pos[pos] if p["price"] <= max_p and p["play_probability"] >= 80]
@@ -648,7 +695,7 @@ def _build_squad_by_mode(players: List[Dict[str, Any]], mode: str = "experts") -
             continue
 
         cands.sort(
-            key=lambda x: x[score_key] - max(0.0, (x["price"] - 7.5) * price_penalty),
+            key=lambda x: score_fn(x) - max(0.0, (x["price"] - 7.5) * price_penalty),
             reverse=True,
         )
         chosen = cands[0]
@@ -662,7 +709,7 @@ def _build_squad_by_mode(players: List[Dict[str, Any]], mode: str = "experts") -
     for _ in range(45):
         improved = False
         remaining_budget = round(budget_limit - sum(p["price"] for p in squad), 1)
-        squad_sorted = sorted(upgrade_indices, key=lambda i: squad[i][score_key])
+        squad_sorted = sorted(upgrade_indices, key=lambda i: score_fn(squad[i]))
         for i in squad_sorted:
             cur = squad[i]
             pos = cur["pos_id"]
@@ -670,7 +717,7 @@ def _build_squad_by_mode(players: List[Dict[str, Any]], mode: str = "experts") -
             for cand in by_pos[pos][:80]:
                 if cand["id"] in used_ids:
                     continue
-                if cand[score_key] <= cur[score_key] + 0.05:
+                if score_fn(cand) <= score_fn(cur) + 0.05:
                     continue
                 price_diff = round(cand["price"] - cur["price"], 1)
                 if price_diff > remaining_budget + 1e-6:
@@ -691,21 +738,21 @@ def _build_squad_by_mode(players: List[Dict[str, Any]], mode: str = "experts") -
         if not improved:
             break
 
-    # Extra pass for Free Hit if budget still remains: upgrade starters by projected_score/captain_score
+    # Extra pass for Free Hit if budget still remains
     if bench_mode == "cheapest":
         for _ in range(15):
             remaining_budget = round(budget_limit - sum(p["price"] for p in squad), 1)
             if remaining_budget < 0.5:
                 break
             improved = False
-            for i in sorted(range(4, len(squad)), key=lambda idx: squad[idx]["projected_score"]):
+            for i in sorted(range(4, len(squad)), key=lambda idx: score_fn(squad[idx])):
                 cur = squad[i]
                 pos = cur["pos_id"]
-                cands = sorted(by_pos[pos][:80], key=lambda x: (x["projected_score"], x["free_hit_score"]), reverse=True)
+                cands = sorted(by_pos[pos][:80], key=lambda x: (score_fn(x), x["projected_score"]), reverse=True)
                 for cand in cands:
                     if cand["id"] in used_ids:
                         continue
-                    if cand["projected_score"] <= cur["projected_score"] + 0.15:
+                    if score_fn(cand) <= score_fn(cur) + 0.08:
                         continue
                     if round(cand["price"] - cur["price"], 1) > remaining_budget + 1e-6:
                         continue
@@ -725,20 +772,19 @@ def _build_squad_by_mode(players: List[Dict[str, Any]], mode: str = "experts") -
                 break
 
     # 4) Pick optimal valid starting XI from the 15-man squad
-    gks = sorted([p for p in squad if p["pos_id"] == 1], key=lambda x: x[score_key], reverse=True)
-    defs = sorted([p for p in squad if p["pos_id"] == 2], key=lambda x: x[score_key], reverse=True)
-    mids = sorted([p for p in squad if p["pos_id"] == 3], key=lambda x: x[score_key], reverse=True)
-    fwds = sorted([p for p in squad if p["pos_id"] == 4], key=lambda x: x[score_key], reverse=True)
+    gks = sorted([p for p in squad if p["pos_id"] == 1], key=score_fn, reverse=True)
+    defs = sorted([p for p in squad if p["pos_id"] == 2], key=score_fn, reverse=True)
+    mids = sorted([p for p in squad if p["pos_id"] == 3], key=score_fn, reverse=True)
+    fwds = sorted([p for p in squad if p["pos_id"] == 4], key=score_fn, reverse=True)
 
     best_xi: List[Dict[str, Any]] = []
     best_formation = "3-4-3"
     best_total = -1.0
 
-    formations = [(3, 4, 3), (3, 5, 2), (4, 4, 2), (4, 3, 3), (4, 5, 1), (5, 3, 2), (5, 4, 1)]
-    for d, m, f in formations:
+    for d, m, f in allowed_formations:
         if len(gks) >= 1 and len(defs) >= d and len(mids) >= m and len(fwds) >= f:
             xi = [gks[0]] + defs[:d] + mids[:m] + fwds[:f]
-            score = sum(p[score_key] for p in xi)
+            score = sum(score_fn(p) for p in xi)
             if score > best_total:
                 best_total = score
                 best_xi = xi
@@ -746,7 +792,7 @@ def _build_squad_by_mode(players: List[Dict[str, Any]], mode: str = "experts") -
 
     xi_ids = {p["id"] for p in best_xi}
     bench_gk = [p for p in gks if p["id"] not in xi_ids]
-    bench_out = sorted([p for p in squad if p["id"] not in xi_ids and p["pos_id"] != 1], key=lambda x: x[score_key], reverse=True)
+    bench_out = sorted([p for p in squad if p["id"] not in xi_ids and p["pos_id"] != 1], key=score_fn, reverse=True)
     bench = bench_gk + bench_out
 
     xi_by_cap = sorted(best_xi, key=lambda x: x["captain_score"], reverse=True)
@@ -760,6 +806,7 @@ def _build_squad_by_mode(players: List[Dict[str, Any]], mode: str = "experts") -
 
     return {
         "mode": mode,
+        "short_tab": short_tab,
         "title_ar": title_ar,
         "subtitle_ar": subtitle_ar,
         "formation": best_formation,
@@ -777,6 +824,18 @@ def _build_squad_by_mode(players: List[Dict[str, Any]], mode: str = "experts") -
             "FWD": [p for p in best_xi if p["pos_id"] == 4],
         },
         "bench": bench,
+    }
+
+
+def _compact_squad_ids(sq: Dict[str, Any]) -> Dict[str, Any]:
+    """Converts full player dicts inside a squad to integer IDs to keep API payload super fast."""
+    return {
+        **sq,
+        "starting_xi": {
+            pos: [p["id"] for p in plist]
+            for pos, plist in sq["starting_xi"].items()
+        },
+        "bench": [p["id"] for p in sq["bench"]],
     }
 
 
@@ -969,10 +1028,18 @@ def get_fpl_dashboard(force_refresh: bool = False) -> Dict[str, Any]:
     for c in diff_captains:
         c["captain_reasons"] = _build_captain_reasons(c)
 
-    # 2. Experts, Free Hit, and Wildcard Squads
+    # 2. Experts + 3 Free Hit Variants + 3 Wildcard Variants
     experts_squad = _build_squad_by_mode(players, mode="experts")
-    free_hit_squad = _build_squad_by_mode(players, mode="free_hit")
-    wildcard_squad = _build_squad_by_mode(players, mode="wildcard")
+    fh_variants = [
+        _compact_squad_ids(_build_squad_by_mode(players, mode="free_hit_safe")),
+        _compact_squad_ids(_build_squad_by_mode(players, mode="free_hit_attack")),
+        _compact_squad_ids(_build_squad_by_mode(players, mode="free_hit_diff")),
+    ]
+    wc_variants = [
+        _compact_squad_ids(_build_squad_by_mode(players, mode="wildcard_balanced")),
+        _compact_squad_ids(_build_squad_by_mode(players, mode="wildcard_defense")),
+        _compact_squad_ids(_build_squad_by_mode(players, mode="wildcard_value")),
+    ]
 
     # 3. Injuries, Suspensions & Doubtfuls (sorted by ownership desc so relevant FPL stars show first)
     injuries = sorted(
@@ -1082,9 +1149,11 @@ def get_fpl_dashboard(force_refresh: bool = False) -> Dict[str, Any]:
         "clean_sheet_players": clean_sheet_players,
         "experts_squad": experts_squad,
         "squads": {
-            "experts": experts_squad,
-            "free_hit": free_hit_squad,
-            "wildcard": wildcard_squad,
+            "experts": _compact_squad_ids(experts_squad),
+            "free_hit": fh_variants[0],
+            "wildcard": wc_variants[0],
+            "free_hit_list": fh_variants,
+            "wildcard_list": wc_variants,
         },
         "injuries": injuries[:90],
         "injuries_summary": {
