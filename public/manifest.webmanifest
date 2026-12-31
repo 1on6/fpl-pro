@@ -1,10 +1,12 @@
 {
+  "id": "/",
   "name": "فانتزي برو — FPL Pro Arabia",
   "short_name": "فانتزي برو",
-  "description": "منصة فانتزي الدوري الإنجليزي المحدثة لحظياً: أخبار، إصابات، أفضل كابتن، تشكيلة الخبراء، ونصائح الجولة.",
+  "description": "منصة فانتزي الدوري الإنجليزي المحدثة لحظياً: أخبار، إصابات، أفضل كابتن، تشكيلات الخبراء والفري هيت والوايلد كارد.",
   "lang": "ar",
   "dir": "rtl",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#070b14",
   "theme_color": "#00ff87",
@@ -14,13 +16,19 @@
       "src": "/icons/icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
     },
     {
       "src": "/icons/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ]
 }

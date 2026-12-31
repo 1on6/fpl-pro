@@ -19,6 +19,43 @@ const FALLBACK_AVATAR = "data:image/svg+xml;utf8," + encodeURIComponent(
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><rect width="80" height="80" fill="#142038"/><circle cx="40" cy="30" r="15" fill="#334155"/><path d="M16 74c3-16 14-24 24-24s21 8 24 24" fill="#334155"/></svg>`
 );
 
+function getTeamCode(teamId) {
+  const t = (state.fpl?.teams || []).find((x) => x.id === teamId);
+  return t ? t.code : null;
+}
+
+window.handlePlayerImgErr = function (img) {
+  const step = Number(img.dataset.step || 0);
+  const code = img.dataset.code || "";
+  const tcode = img.dataset.tcode || "";
+  const isGk = img.dataset.gk === "1";
+
+  if (step === 0 && code) {
+    img.dataset.step = "1";
+    img.src = `https://resources.premierleague.com/premierleague/photos/players/110x140/p${code}.png`;
+  } else if (step <= 1 && tcode) {
+    img.dataset.step = "2";
+    img.style.objectFit = "contain";
+    img.style.padding = "4px";
+    img.src = isGk
+      ? `https://fantasy.premierleague.com/dist/img/shirts/standard/shirt_${tcode}_1-110.png`
+      : `https://fantasy.premierleague.com/dist/img/shirts/standard/shirt_${tcode}-110.png`;
+  } else {
+    img.onerror = null;
+    img.src = FALLBACK_AVATAR;
+  }
+};
+
+function playerImgHtml(p, cls = "avatar", style = "") {
+  const code = p.code || "";
+  const tcode = p.team_code || getTeamCode(p.team_id) || "";
+  const primary = code
+    ? `https://resources.premierleague.com/premierleague25/photos/players/110x140/${code}.png`
+    : FALLBACK_AVATAR;
+  const stAttr = style ? ` style="${style}"` : "";
+  return `<img class="${cls}"${stAttr} src="${esc(primary)}" loading="lazy" data-code="${esc(code)}" data-tcode="${esc(tcode)}" data-gk="${p.pos_id === 1 ? "1" : "0"}" data-step="0" onerror="handlePlayerImgErr(this)" alt="${esc(p.web_name || "")}" />`;
+}
+
 function $(id) { return document.getElementById(id); }
 
 function esc(str) {
@@ -325,7 +362,7 @@ function renderHome() {
   $("home-top-captains").innerHTML = (d.captains || []).slice(0, 3).map((p, i) => `
     <div class="list-row" onclick="openPlayerModal(${p.id})">
       <div class="player-mini">
-        <img class="avatar" src="${esc(p.photo)}" onerror="this.src='${FALLBACK_AVATAR}'" alt="${esc(p.web_name)}" />
+        ${playerImgHtml(p, "avatar")}
         <div>
           <div class="p-name">${i === 0 ? "👑 " : `#${i + 1} `}${esc(p.web_name)} <span class="muted small">(${esc(p.team_ar)})</span></div>
           <div class="p-sub">فورمة ${p.form} • £${p.price}m • ${formatFixtureShort(p)}</div>
@@ -341,7 +378,7 @@ function renderHome() {
   $("home-urgent-injuries").innerHTML = (d.injuries || []).slice(0, 4).map((p) => `
     <div class="list-row" onclick="openPlayerModal(${p.id})">
       <div class="player-mini">
-        <img class="avatar" src="${esc(p.photo)}" onerror="this.src='${FALLBACK_AVATAR}'" alt="${esc(p.web_name)}" />
+        ${playerImgHtml(p, "avatar")}
         <div style="min-width:0">
           <div class="p-name">${esc(p.web_name)} <span class="muted small">(${esc(p.team_ar)} • ${p.ownership}%)</span></div>
           <div class="p-sub" style="white-space:normal">${esc(p.news_ar || p.news || p.status_ar)}</div>
@@ -408,7 +445,7 @@ function renderPitchPlayer(p, capId, vcId) {
   return `
     <div class="pitch-player" onclick="openPlayerModal(${p.id})">
       ${badge}
-      <img class="p-photo" src="${esc(p.photo)}" onerror="this.src='${FALLBACK_AVATAR}'" alt="${esc(p.web_name)}" />
+      ${playerImgHtml(p, "p-photo")}
       <div class="pp-name">${esc(p.web_name)}</div>
       <div class="pp-meta">
         <img class="club-badge" style="width:15px;height:15px" src="${esc(p.team_badge)}" alt="" />
@@ -515,15 +552,16 @@ function renderPlayersExplorer() {
   }
 
   $("all-players-grid").innerHTML = visible.map((p) => {
-    const fxs = (p.upcoming_fixtures || []).slice(0, 5).map((f) =>
-      `<span class="fdr fdr-${f.difficulty}">${esc(f.opponent_short)} (${f.is_home ? "H" : "A"})</span>`
-    ).join("");
+    const fxs = (p.upcoming_fixtures || []).slice(0, 5).map((f) => {
+      const badge = f.opponent_badge || getTeamBadgeByShort(f.opponent_short);
+      return `<span class="fdr fdr-${f.difficulty} fdr-chip" style="padding:2px 6px;font-size:0.68rem">${badge ? `<img class="fdr-badge" style="width:14px;height:14px" src="${esc(badge)}" alt="" loading="lazy" />` : ""}<span>${esc(f.opponent_short)} (${f.is_home ? "أرض" : "خارج"})</span></span>`;
+    }).join("");
     const topReason = (p.verdict_reasons || [])[0] || "";
     return `
       <div class="explorer-card" onclick="openPlayerModal(${p.id})">
         <div class="exp-top">
           <div class="player-mini">
-            <img class="avatar" src="${esc(p.photo)}" loading="lazy" onerror="this.src='${FALLBACK_AVATAR}'" alt="${esc(p.web_name)}" />
+            ${playerImgHtml(p, "avatar")}
             <div style="min-width:0">
               <div class="p-name">${esc(p.web_name)} <span class="muted small">£${p.price}m</span></div>
               <div class="p-sub">
@@ -571,7 +609,7 @@ function renderCaptains() {
       <div class="captain-card ${idx === 0 ? "rank-1" : ""}" onclick="openPlayerModal(${p.id})">
         <div class="rank-tag">${idx === 0 ? "👑 الخيار #1" : `المركز #${idx + 1}`}</div>
         <div class="player-mini">
-          <img class="avatar" style="width:56px;height:56px" src="${esc(p.photo)}" onerror="this.src='${FALLBACK_AVATAR}'" alt="${esc(p.web_name)}" />
+          ${playerImgHtml(p, "avatar", "width:56px;height:56px")}
           <div>
             <div class="p-name" style="font-size:1.05rem">${esc(p.web_name)}</div>
             <div class="p-sub">${esc(p.team_ar)} • ${esc(p.pos_ar)} • £${p.price}m • ملكية ${p.ownership}%</div>
@@ -595,7 +633,7 @@ function renderCaptains() {
   $("diff-captains-grid").innerHTML = (state.fpl.differential_captains || []).map((p) => `
     <div class="inj-card" onclick="openPlayerModal(${p.id})">
       <div class="player-mini">
-        <img class="avatar" src="${esc(p.photo)}" onerror="this.src='${FALLBACK_AVATAR}'" alt="" />
+        ${playerImgHtml(p, "avatar")}
         <div>
           <div class="p-name">${esc(p.web_name)}</div>
           <div class="p-sub">${esc(p.team_ar)} • ملكية ${p.ownership}% فقط</div>
@@ -632,7 +670,7 @@ function renderInjuriesTab() {
     <div class="inj-card" onclick="openPlayerModal(${p.id})">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
         <div class="player-mini">
-          <img class="avatar" src="${esc(p.photo)}" onerror="this.src='${FALLBACK_AVATAR}'" alt="" />
+          ${playerImgHtml(p, "avatar")}
           <div>
             <div class="p-name">${esc(p.web_name)}</div>
             <div class="p-sub">${esc(p.team_ar)} • ${esc(p.pos_ar)} • £${p.price}m</div>
@@ -677,7 +715,7 @@ function renderFilteredInjuries() {
     <div class="inj-card" onclick="openPlayerModal(${p.id})">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
         <div class="player-mini">
-          <img class="avatar" src="${esc(p.photo)}" onerror="this.src='${FALLBACK_AVATAR}'" alt="" />
+          ${playerImgHtml(p, "avatar")}
           <div>
             <div class="p-name">${esc(p.web_name)}</div>
             <div class="p-sub">${esc(p.team_ar)} • £${p.price}m • ملكية ${p.ownership}%</div>
@@ -700,7 +738,7 @@ function renderTipsTab() {
     <div class="inj-card" onclick="openPlayerModal(${p.id})">
       <div style="display:flex;justify-content:space-between;align-items:center">
         <div class="player-mini">
-          <img class="avatar" src="${esc(p.photo)}" onerror="this.src='${FALLBACK_AVATAR}'" alt="" />
+          ${playerImgHtml(p, "avatar")}
           <div>
             <div class="p-name">${esc(p.web_name)}</div>
             <div class="p-sub">${esc(p.team_ar)} • ${esc(p.pos_ar)} • £${p.price}m</div>
@@ -718,7 +756,7 @@ function renderTipsTab() {
   const transferRow = (p, isIn) => `
     <div class="list-row" onclick="openPlayerModal(${p.id})">
       <div class="player-mini">
-        <img class="avatar" src="${esc(p.photo)}" onerror="this.src='${FALLBACK_AVATAR}'" alt="" />
+        ${playerImgHtml(p, "avatar")}
         <div>
           <div class="p-name">${esc(p.web_name)} <span class="muted small">(${esc(p.team_ar)})</span></div>
           <div class="p-sub">£${p.price}m • فورمة ${p.form} • ${formatFixtureShort(p)}</div>
@@ -732,18 +770,24 @@ function renderTipsTab() {
   $("transfers-out-list").innerHTML = (d.hot_transfers_out || []).slice(0, 7).map((p) => transferRow(p, false)).join("");
 
   // Fixture Ticker Table
+  const EXTRA_AR = { "Hull City": "هال سيتي", "Coventry City": "كوفنتري سيتي" };
   const gwId = d.gameweek.id;
   const gws = [gwId, gwId + 1, gwId + 2, gwId + 3, gwId + 4];
-  const thead = `<thead><tr><th>النادي</th><th>متوسط الصعوبة</th>${gws.map((g) => `<th>GW ${g}</th>`).join("")}</tr></thead>`;
+  const thead = `<thead><tr><th>النادي</th><th>متوسط الصعوبة</th>${gws.map((g) => `<th>جولة ${g}</th>`).join("")}</tr></thead>`;
   const tbody = (d.fixture_ticker || []).map((t) => {
+    const clubLabel = EXTRA_AR[t.ar_name] || t.ar_name;
     const cells = gws.map((g) => {
       const fxs = (t.fixtures || []).filter((x) => x.event === g);
-      if (!fxs.length) return `<td><span class="fdr fdr-5">BGW</span></td>`;
-      return `<td>${fxs.map((f) => `<span class="fdr fdr-${f.difficulty}" style="margin:1px">${esc(f.opponent_short)} (${f.is_home ? "H" : "A"})</span>`).join("<br>")}</td>`;
+      if (!fxs.length) return `<td><span class="fdr fdr-5">بدون مباراة</span></td>`;
+      return `<td>${fxs.map((f) => {
+        const badge = f.opponent_badge || getTeamBadgeByShort(f.opponent_short);
+        const oppName = EXTRA_AR[f.opponent_ar] || f.opponent_ar || f.opponent_short;
+        return `<span class="fdr fdr-${f.difficulty} fdr-chip" style="margin:2px" title="${esc(oppName)}">${badge ? `<img class="fdr-badge" src="${esc(badge)}" alt="${esc(oppName)}" loading="lazy" />` : ""}<span>${esc(f.opponent_short)} (${f.is_home ? "أرض" : "خارج"})</span></span>`;
+      }).join("<br>")}</td>`;
     }).join("");
     return `
       <tr>
-        <td><img class="club-badge" src="${esc(t.badge)}" alt="" /> ${esc(t.ar_name)}</td>
+        <td><img class="club-badge" src="${esc(t.badge)}" alt="" /> ${esc(clubLabel)}</td>
         <td><strong>${t.avg_fdr_5}</strong></td>
         ${cells}
       </tr>
@@ -816,7 +860,7 @@ window.openPlayerModal = function (playerId) {
 
   $("player-modal-body").innerHTML = `
     <div class="player-mini" style="gap:14px">
-      <img class="avatar" style="width:74px;height:86px;border-radius:14px" src="${esc(p.photo)}" onerror="this.src='${FALLBACK_AVATAR}'" alt="" />
+      ${playerImgHtml(p, "avatar", "width:74px;height:86px;border-radius:14px")}
       <div>
         <h3 style="font-size:1.25rem">${esc(p.full_name || p.web_name)}</h3>
         <div class="muted">${esc(p.team_ar)} • ${esc(p.pos_ar)} • السعر £${p.price}m</div>
@@ -1029,6 +1073,17 @@ function bindEvents() {
   });
 }
 
+// Capture PWA install event as early as possible (before DOMContentLoaded!)
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  state.deferredInstallPrompt = e;
+  const btn = $("install-pwa-btn");
+  if (btn) {
+    btn.classList.remove("hidden");
+    btn.classList.add("primary-pill");
+  }
+});
+
 /* ---------------- PWA Registration ---------------- */
 function initPWA() {
   if ("serviceWorker" in navigator) {
@@ -1042,11 +1097,9 @@ function initPWA() {
     return;
   }
 
-  window.addEventListener("beforeinstallprompt", (e) => {
-    e.preventDefault();
-    state.deferredInstallPrompt = e;
-    if (installBtn) installBtn.classList.remove("hidden");
-  });
+  if (state.deferredInstallPrompt && installBtn) {
+    installBtn.classList.add("primary-pill");
+  }
 
   window.addEventListener("appinstalled", () => {
     state.deferredInstallPrompt = null;
@@ -1056,9 +1109,10 @@ function initPWA() {
   if (installBtn) {
     installBtn.addEventListener("click", async () => {
       if (state.deferredInstallPrompt) {
-        state.deferredInstallPrompt.prompt();
-        const choice = await state.deferredInstallPrompt.userChoice;
+        const promptEv = state.deferredInstallPrompt;
         state.deferredInstallPrompt = null;
+        await promptEv.prompt();
+        const choice = await promptEv.userChoice;
         if (choice && choice.outcome === "accepted") {
           installBtn.classList.add("hidden");
         }

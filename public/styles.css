@@ -518,6 +518,24 @@ a:hover { text-decoration: underline; }
   font-weight: 800;
   text-align: center;
 }
+.fdr-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  white-space: nowrap;
+}
+.fdr-badge {
+  width: 17px;
+  height: 17px;
+  object-fit: contain;
+  flex-shrink: 0;
+  background: rgba(255, 255, 255, 0.88);
+  border-radius: 50%;
+  padding: 1px;
+}
 .fdr-1 { background: #059669; color: #fff; }
 .fdr-2 { background: #10b981; color: #052e16; }
 .fdr-3 { background: #475569; color: #f8fafc; }
