@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Tajawal:wght@500;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=9" />
+  <link rel="stylesheet" href="/styles.css?v=10" />
 </head>
 <body>
   <!-- Top Header -->
@@ -31,19 +31,16 @@
       <nav class="desktop-nav" aria-label="القائمة الرئيسية">
         <button class="nav-btn active" data-tab="home">الرئيسية</button>
         <button class="nav-btn" data-tab="squad">التشكيلات</button>
-        <button class="nav-btn" data-tab="players">🔍 كل اللاعبين</button>
-        <button class="nav-btn" data-tab="captains">أفضل كابتن</button>
+        <button class="nav-btn" data-tab="players">🔍 اللاعبين</button>
+        <button class="nav-btn" data-tab="captains">👑 الكابتن والكلين شيت</button>
         <button class="nav-btn" data-tab="injuries">الإصابات</button>
-        <button class="nav-btn" data-tab="tips">نصائح والجدول</button>
-        <button class="nav-btn" data-tab="news">الأخبار</button>
-        <button class="nav-btn nav-ai" data-tab="ai">✨ Gemini</button>
+        <button class="nav-btn" data-tab="experts">🗣️ آراء الخبراء</button>
+        <button class="nav-btn" data-tab="tips">نصائح وأخبار</button>
+        <button class="nav-btn nav-ai" data-tab="ai">✨ خبير AI</button>
       </nav>
 
       <div class="topbar-actions">
         <button id="install-pwa-btn" class="icon-pill" title="تثبيت كتطبيق على جهازك">📲 تثبيت</button>
-        <button id="gemini-key-btn" class="icon-pill" title="إعداد مفتاح Gemini API الاختياري">
-          <span id="gemini-key-dot" class="key-dot"></span> Gemini
-        </button>
         <button id="refresh-btn" class="icon-pill primary-pill" title="تحديث البيانات الآن">🔄 تحديث</button>
       </div>
     </div>
@@ -66,8 +63,9 @@
           <p class="hero-desc">بيانات حية من FPL الرسمية، متابعة لحظية للإصابات واحتمالية المشاركة، ترشيحات الكبتنة، وتشكيلة الخبراء المثالية لكل جولة.</p>
           <div class="hero-cta-row">
             <button class="btn btn-primary" data-tab-jump="squad">⭐ التشكيلات (فري هيت / وايلد كارد)</button>
-            <button class="btn btn-secondary" data-tab-jump="players">🔍 كل اللاعبين والتقييم</button>
-            <button class="btn btn-ghost" data-tab-jump="captains">👑 أفضل كابتن</button>
+            <button class="btn btn-secondary" data-tab-jump="players">🔍 كل اللاعبين</button>
+            <button class="btn btn-ghost" data-tab-jump="experts">🗣️ آراء الخبراء الحقيقيين</button>
+            <button class="btn btn-ghost" id="jump-cs-btn">🛡️ الكلين شيت</button>
           </div>
         </div>
         <div class="countdown-box">
@@ -215,22 +213,57 @@
       </div>
     </section>
 
-    <!-- TAB 3: CAPTAINS -->
+    <!-- TAB 3: CAPTAINS & CLEAN SHEETS -->
     <section id="tab-captains" class="tab-panel">
-      <div class="section-header">
-        <div>
-          <h2>👑 مركز الكبتنة — أفضل كابتن للجولة</h2>
-          <p class="muted">تصنيف شامل يجمع بين التوقعات الرقمية، الفورمة، ركلات الجزاء، صعوبة الخصم، وهل المباراة داخل أو خارج الأرض.</p>
+      <div class="squad-mode-bar">
+        <button class="mode-btn active" data-cap-sub="cap-main">👑 أفضل كابتن للجولة</button>
+        <button class="mode-btn" data-cap-sub="cs-main">🛡️ احتمالية الكلين شيت (Clean Sheet)</button>
+      </div>
+
+      <div id="cap-sub-cap-main" class="cap-sub-panel active">
+        <div class="section-header">
+          <div>
+            <h2>👑 مركز الكبتنة — أفضل كابتن للجولة</h2>
+            <p class="muted">تصنيف شامل يجمع بين التوقعات الرقمية، الفورمة، ركلات الجزاء، صعوبة الخصم، وهل المباراة داخل أو خارج الأرض.</p>
+          </div>
+        </div>
+
+        <div id="captains-podium" class="captains-grid"></div>
+
+        <div class="card mt-20">
+          <div class="card-head">
+            <h3>🎯 خيارات كابتن دفرنشال (مخاطرة ذكية — ملكية أقل من 12%)</h3>
+          </div>
+          <div id="diff-captains-grid" class="diff-grid"></div>
         </div>
       </div>
 
-      <div id="captains-podium" class="captains-grid"></div>
-
-      <div class="card mt-20">
-        <div class="card-head">
-          <h3>🎯 خيارات كابتن دفرنشال (مخاطرة ذكية — ملكية أقل من 12%)</h3>
+      <div id="cap-sub-cs-main" class="cap-sub-panel">
+        <div class="section-header">
+          <div>
+            <h2>🛡️ الأعلى احتمالاً للكلين شيت (شباك نظيفة)</h2>
+            <p class="muted">محسوبة بنموذج إحصائي يجمع قوة دفاع الفريق، قوة هجوم الخصم، عامل الأرض، وصعوبة المباراة.</p>
+          </div>
         </div>
-        <div id="diff-captains-grid" class="diff-grid"></div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3>🏟️ ترتيب الفرق الأعلى فرصة للكلين شيت هذه الجولة</h3>
+          </div>
+          <div id="cs-teams-grid" class="cs-teams-grid"></div>
+        </div>
+
+        <div class="card mt-20">
+          <div class="card-head">
+            <h3>🧤 أفضل الحراس والمدافعين للكلين شيت (أساسيون مضمونون)</h3>
+            <div class="chip-row" style="margin-bottom:0" id="cs-pos-filters">
+              <button class="chip active" data-cs-pos="all">الكل</button>
+              <button class="chip" data-cs-pos="1">🧤 حراس المرمى</button>
+              <button class="chip" data-cs-pos="2">🧱 المدافعون</button>
+            </div>
+          </div>
+          <div id="cs-players-grid" class="players-card-grid"></div>
+        </div>
       </div>
     </section>
 
@@ -276,87 +309,160 @@
       </div>
     </section>
 
-    <!-- TAB 5: TIPS & FIXTURES -->
-    <section id="tab-tips" class="tab-panel">
+    <!-- TAB 5: REAL EXPERTS OPINIONS & WORLD TOP 10 -->
+    <section id="tab-experts" class="tab-panel">
       <div class="section-header">
         <div>
-          <h2>🧠 نصائح الفانتزي، الدفرنشال وجدول الصعوبة</h2>
-          <p class="muted">كل ما تحتاجه للتخطيط للـ 5 جولات القادمة: صفقات ذكية، تحركات السوق، وجدول صعوبة المباريات.</p>
+          <h2>🗣️ آراء خبراء الفانتزي الحقيقيين وأوائل العالم</h2>
+          <p class="muted">اختيارات أفضل 10 مدربين حقيقيين في الترتيب العالمي الآن + أحدث آراء ومقالات خبراء Fantasy Football Scout وAllAboutFPL وFPL Tips.</p>
         </div>
+        <button id="translate-experts-btn" class="btn btn-primary">✨ ترجم ولخّص آراء الخبراء للعربي</button>
       </div>
 
-      <div id="tips-full-grid" class="tips-grid"></div>
+      <div id="experts-translate-status" class="status-banner hidden"></div>
 
-      <div class="card mt-20">
+      <!-- World Top 10 Consensus -->
+      <div class="card">
         <div class="card-head">
-          <h3>💎 أفضل لاعبي الدفرنشال (ملكية أقل من 10%)</h3>
+          <h3>🌍 إجماع أوائل العالم الحقيقيين (Top 10 Overall)</h3>
+          <span class="pill pill-gold" id="world-top-gw-pill">الجولة الحالية</span>
         </div>
-        <div id="differentials-grid" class="players-card-grid"></div>
-      </div>
-
-      <div class="home-grid mt-20">
-        <div class="card">
-          <div class="card-head"><h3>📈 الأكثر شراءً هذه الجولة</h3></div>
-          <div id="transfers-in-list" class="stack-list"></div>
-        </div>
-        <div class="card">
-          <div class="card-head"><h3>📉 الأكثر بيعاً هذه الجولة</h3></div>
-          <div id="transfers-out-list" class="stack-list"></div>
-        </div>
-      </div>
-
-      <div class="card mt-20">
-        <div class="card-head">
-          <h3>🗓️ جدول صعوبة المباريات (أسهل الـ 5 جولات القادمة)</h3>
-          <div class="fdr-legend">
-            <span class="fdr fdr-1">سهل جداً</span>
-            <span class="fdr fdr-2">سهل</span>
-            <span class="fdr fdr-3">متوسط</span>
-            <span class="fdr fdr-4">صعب</span>
-            <span class="fdr fdr-5">صعب جداً</span>
+        <div id="world-consensus-box" class="consensus-grid"></div>
+        <div class="mt-16">
+          <div class="label">🏆 جدول أوائل العالم العشرة واختياراتهم للكابتن:</div>
+          <div class="table-wrap">
+            <table class="ticker-table" id="world-top-table"></table>
           </div>
         </div>
-        <div class="table-wrap">
-          <table class="ticker-table" id="ticker-table"></table>
+      </div>
+
+      <!-- Real Experts Articles -->
+      <div class="card mt-20">
+        <div class="card-head">
+          <h3>🎙️ أحدث آراء ومقالات خبراء الفانتزي العالميين</h3>
         </div>
+        <div class="chip-row" id="experts-topic-filters">
+          <button class="chip active" data-topic="all">الكل</button>
+          <button class="chip" data-topic="كبتنة">👑 كبتنة</button>
+          <button class="chip" data-topic="تشكيلة الخبراء">⭐ تشكيلة الخبراء</button>
+          <button class="chip" data-topic="إصابات ومؤتمرات">🚑 إصابات ومؤتمرات</button>
+          <button class="chip" data-topic="دفرنشال وصفقات">💎 دفرنشال وصفقات</button>
+          <button class="chip" data-topic="كلين شيت ودفاع">🛡️ كلين شيت</button>
+        </div>
+        <div id="experts-articles-grid" class="news-grid"></div>
       </div>
     </section>
 
-    <!-- TAB 6: NEWS -->
-    <section id="tab-news" class="tab-panel">
-      <div class="section-header">
-        <div>
-          <h2>📰 أخبار الدوري الإنجليزي والفانتزي (مباشر)</h2>
-          <p class="muted">تُجمع تلقائياً من BBC Sport وThe Guardian وSky Sports وFantasy Football Scout.</p>
+    <!-- TAB 6: TIPS, FIXTURES & LIVE PL NEWS -->
+    <section id="tab-tips" class="tab-panel">
+      <div class="squad-mode-bar">
+        <button class="mode-btn active" data-tips-sub="tips-main">🧠 نصائح الجولة وجدول الصعوبة</button>
+        <button class="mode-btn" data-tips-sub="news-main">📰 أخبار الدوري الإنجليزي (مباشر)</button>
+      </div>
+
+      <div id="tips-sub-tips-main" class="tips-sub-panel active">
+        <div class="section-header">
+          <div>
+            <h2>🧠 نصائح الفانتزي، الدفرنشال وجدول الصعوبة</h2>
+            <p class="muted">كل ما تحتاجه للتخطيط للـ 5 جولات القادمة: صفقات ذكية، تحركات السوق، وجدول صعوبة المباريات.</p>
+          </div>
         </div>
-        <div class="news-actions">
-          <button id="translate-news-btn" class="btn btn-primary">✨ ترجم ولخّص الأخبار للعربي بـ Gemini</button>
+
+        <div id="tips-full-grid" class="tips-grid"></div>
+
+        <div class="card mt-20">
+          <div class="card-head">
+            <h3>💎 أفضل لاعبي الدفرنشال (ملكية أقل من 10%)</h3>
+          </div>
+          <div id="differentials-grid" class="players-card-grid"></div>
+        </div>
+
+        <div class="home-grid mt-20">
+          <div class="card">
+            <div class="card-head"><h3>📈 الأكثر شراءً هذه الجولة</h3></div>
+            <div id="transfers-in-list" class="stack-list"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3>📉 الأكثر بيعاً هذه الجولة</h3></div>
+            <div id="transfers-out-list" class="stack-list"></div>
+          </div>
+        </div>
+
+        <div class="card mt-20">
+          <div class="card-head">
+            <h3>🗓️ جدول صعوبة المباريات (أسهل الـ 5 جولات القادمة)</h3>
+            <div class="fdr-legend">
+              <span class="fdr fdr-1">سهل جداً</span>
+              <span class="fdr fdr-2">سهل</span>
+              <span class="fdr fdr-3">متوسط</span>
+              <span class="fdr fdr-4">صعب</span>
+              <span class="fdr fdr-5">صعب جداً</span>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="ticker-table" id="ticker-table"></table>
+          </div>
         </div>
       </div>
 
-      <div class="chip-row" id="news-tag-filters">
-        <button class="chip active" data-tag="all">الكل</button>
-        <button class="chip" data-tag="إصابات">🚑 إصابات</button>
-        <button class="chip" data-tag="فانتزي">⚽ فانتزي</button>
-        <button class="chip" data-tag="مؤتمرات صحفية">🎙️ مؤتمرات صحفية</button>
-        <button class="chip" data-tag="انتقالات">🔄 انتقالات</button>
-      </div>
+      <div id="tips-sub-news-main" class="tips-sub-panel">
+        <div class="section-header">
+          <div>
+            <h2>📰 أخبار الدوري الإنجليزي والفانتزي (مباشر)</h2>
+            <p class="muted">تُجمع تلقائياً من BBC Sport وThe Guardian وSky Sports وFantasy Football Scout.</p>
+          </div>
+          <div class="news-actions">
+            <button id="translate-news-btn" class="btn btn-primary">✨ ترجم ولخّص الأخبار للعربي</button>
+          </div>
+        </div>
 
-      <div id="news-translate-status" class="status-banner hidden"></div>
-      <div id="news-grid" class="news-grid"></div>
+        <div class="chip-row" id="news-tag-filters">
+          <button class="chip active" data-tag="all">الكل</button>
+          <button class="chip" data-tag="إصابات">🚑 إصابات</button>
+          <button class="chip" data-tag="فانتزي">⚽ فانتزي</button>
+          <button class="chip" data-tag="مؤتمرات صحفية">🎙️ مؤتمرات صحفية</button>
+          <button class="chip" data-tag="انتقالات">🔄 انتقالات</button>
+        </div>
+
+        <div id="news-translate-status" class="status-banner hidden"></div>
+        <div id="news-grid" class="news-grid"></div>
+      </div>
     </section>
 
-    <!-- TAB 7: GEMINI AI -->
+    <!-- TAB 7: SUPERCHARGED AI COACH -->
     <section id="tab-ai" class="tab-panel">
       <div class="section-header">
         <div>
-          <h2>✨ خبير الفانتزي بالذكاء الاصطناعي (Gemini API)</h2>
-          <p class="muted">ميزة اختيارية مجانية: أدخل مفتاح Gemini API من Google AI Studio ليحلل بيانات الجولة الحية ويجاوب أسئلتك بالعربي.</p>
+          <h2>✨ خبير الفانتزي الذكي (مربوط بكل الـ 695 لاعب)</h2>
+          <p class="muted">اكتب اسم أي لاعب — حتى لو بالعربي أو بخطأ إملائي مثل (هالند، فيرتس، بالمير، halnd) — أو اسأل أي سؤال فانتزي وسيحلل لك أرقامه ومبارياته الحية فوراً!</p>
         </div>
-        <button id="open-key-modal-2" class="btn btn-secondary">🔑 إعداد مفتاح Gemini</button>
       </div>
 
       <div class="ai-layout">
+        <div class="card">
+          <div class="card-head">
+            <h3>💬 اسأل خبير الفانتزي عن أي لاعب أو تبديل</h3>
+            <button id="clear-chat-btn" class="link-btn">مسح المحادثة</button>
+          </div>
+          <div class="quick-prompts">
+            <button class="chip prompt-chip">أعطني تحليل كامل عن هالند وهل أكبتنه؟</button>
+            <button class="chip prompt-chip">من أفضل مدافع وحارس للكلين شيت هذه الجولة؟</button>
+            <button class="chip prompt-chip">هل أجيب فيرتز ولا برونو فرنانديز؟</button>
+            <button class="chip prompt-chip">ما أهم الإصابات المؤثرة ومن البديل الأنسب؟</button>
+          </div>
+          <div id="ai-chat-log" class="ai-chat-log">
+            <div class="chat-bubble bot">
+              <div class="ai-rich">
+                <p><strong>أهلاً بك يا كوتش! ⚽</strong> اكتب لي اسم أي لاعب في الدوري الإنجليزي (بالعربي أو الإنجليزي وحتى لو فيه خطأ إملائي) أو اسألني عن مقارنة، كبتنة، كلين شيت، أو تبديل — وبعطيك التحليل الكامل بالأرقام الحية وقرار واضح!</p>
+              </div>
+            </div>
+          </div>
+          <form id="ai-chat-form" class="ai-chat-form">
+            <input type="text" id="ai-question-input" class="input" placeholder="اكتب اسم أي لاعب (مثل: هالند، صلاح، بالمير، ساكا) أو سؤالك..." />
+            <button type="submit" class="btn btn-primary">تحليل</button>
+          </form>
+        </div>
+
         <div class="card">
           <div class="card-head">
             <h3>📋 النشرة الذكية للجولة</h3>
@@ -364,26 +470,9 @@
           </div>
           <div id="ai-briefing-output" class="ai-output">
             <div class="ai-placeholder">
-              اضغط على <strong>"توليد النشرة الآن"</strong> ليقرأ Gemini بيانات الجولة الحالية (الإصابات، التوقعات، الكبتنة، وتشكيلة الخبراء) ويكتب لك ملخصاً عربياً احترافياً جاهزاً قبل الديدلاين.
+              اضغط على <strong>"توليد النشرة الآن"</strong> ليقرأ الذكاء الاصطناعي بيانات الجولة الحالية (الكبتنة، الكلين شيت، الإصابات، وتشكيلة الخبراء) ويكتب لك ملخصاً عربياً احترافياً جاهزاً قبل الديدلاين.
             </div>
           </div>
-        </div>
-
-        <div class="card">
-          <div class="card-head">
-            <h3>💬 اسأل خبير الفانتزي</h3>
-          </div>
-          <div class="quick-prompts">
-            <button class="chip prompt-chip">من أفضل كابتن مضمون ومن أفضل كابتن مخاطرة هذه الجولة؟</button>
-            <button class="chip prompt-chip">ما أهم الإصابات المؤثرة على الفانتزي الآن ومن البديل الأنسب؟</button>
-            <button class="chip prompt-chip">رشّح لي 3 لاعبين دفرنشال رخيصين للجولة القادمة</button>
-            <button class="chip prompt-chip">أي فرق أستثمر فيها للـ 5 جولات القادمة؟</button>
-          </div>
-          <div id="ai-chat-log" class="ai-chat-log"></div>
-          <form id="ai-chat-form" class="ai-chat-form">
-            <input type="text" id="ai-question-input" class="input" placeholder="اسأل أي سؤال عن الفانتزي (مثلاً: هل أبيع اللاعب X وأجيب Y؟)" />
-            <button type="submit" class="btn btn-primary">إرسال</button>
-          </form>
         </div>
       </div>
     </section>
@@ -398,11 +487,11 @@
     <button class="mnav-btn active" data-tab="home"><span>🏠</span><small>رئيسية</small></button>
     <button class="mnav-btn" data-tab="squad"><span>⭐</span><small>تشكيلات</small></button>
     <button class="mnav-btn" data-tab="players"><span>🔍</span><small>اللاعبين</small></button>
-    <button class="mnav-btn" data-tab="captains"><span>👑</span><small>الكابتن</small></button>
+    <button class="mnav-btn" data-tab="captains"><span>👑</span><small>كابتن/CS</small></button>
     <button class="mnav-btn" data-tab="injuries"><span>🚑</span><small>إصابات</small></button>
+    <button class="mnav-btn" data-tab="experts"><span>🗣️</span><small>الخبراء</small></button>
     <button class="mnav-btn" data-tab="tips"><span>💡</span><small>نصائح</small></button>
-    <button class="mnav-btn" data-tab="news"><span>📰</span><small>أخبار</small></button>
-    <button class="mnav-btn" data-tab="ai"><span>✨</span><small>Gemini</small></button>
+    <button class="mnav-btn" data-tab="ai"><span>✨</span><small>خبير AI</small></button>
   </nav>
 
   <!-- Player Detail Modal -->
@@ -411,29 +500,6 @@
     <div class="modal-card">
       <button class="modal-close" data-close-modal="player-modal">✕</button>
       <div id="player-modal-body"></div>
-    </div>
-  </div>
-
-  <!-- Gemini API Key Modal -->
-  <div id="key-modal" class="modal hidden" role="dialog" aria-modal="true">
-    <div class="modal-backdrop" data-close-modal="key-modal"></div>
-    <div class="modal-card">
-      <button class="modal-close" data-close-modal="key-modal">✕</button>
-      <h3>🔑 إعداد مفتاح Gemini API (اختياري ومجاني)</h3>
-      <p class="muted small mt-8">
-        الموقع يعمل بالكامل مجاناً بدون أي مفتاح. لكن إذا أضفت مفتاحك المجاني من
-        <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>،
-        ستتفعل ميزة ترجمة وتلخيص الأخبار للعربي + النشرة الذكية + الشات مع خبير الفانتزي.
-      </p>
-      <p class="muted small mt-8">🔒 يُحفظ المفتاح محلياً في متصفحك فقط ولا يُخزّن في أي قاعدة بيانات.</p>
-      <div class="mt-16">
-        <label class="label" for="gemini-key-input">مفتاح Gemini API Key:</label>
-        <input type="password" id="gemini-key-input" class="input" placeholder="AIzaSy..." dir="ltr" />
-      </div>
-      <div class="modal-actions mt-16">
-        <button id="save-key-btn" class="btn btn-primary">حفظ المفتاح</button>
-        <button id="clear-key-btn" class="btn btn-ghost">مسح المفتاح</button>
-      </div>
     </div>
   </div>
 
@@ -462,6 +528,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=9"></script>
+  <script src="/app.js?v=10"></script>
 </body>
 </html>

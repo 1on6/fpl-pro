@@ -493,6 +493,7 @@ def _compute_player_metrics(
         "is_double": is_double,
         "gw_fdr": round(avg_fdr, 1),
         "fdr_5": fdr_5,
+        "cs_prob": team.get("gw_cs_prob", 0),
         "projected_score": projected_score,
         "free_hit_score": free_hit_score,
         "wildcard_score": wildcard_score,
@@ -879,9 +880,68 @@ def get_fpl_dashboard(force_refresh: bool = False) -> Dict[str, Any]:
             "ar_name": TEAM_ARABIC_NAMES.get(name, name),
             "badge": f"https://resources.premierleague.com/premierleague/badges/70/t{t.get('code')}.png",
             "strength": _i(t.get("strength"), 3),
+            "str_att_h": _i(t.get("strength_attack_home"), 1150),
+            "str_att_a": _i(t.get("strength_attack_away"), 1150),
+            "str_def_h": _i(t.get("strength_defence_home"), 1150),
+            "str_def_a": _i(t.get("strength_defence_away"), 1150),
         }
 
     team_fixtures = _build_team_fixtures_map(fixtures, teams_by_id, target_gw)
+
+    # Compute real team defensive solidity from players' season expected_goals_conceded & clean_sheets
+    team_xgc_per_90: Dict[int, float] = {}
+    for tid in teams_by_id:
+        t_els = [e for e in elements_raw if e.get("team") == tid and _i(e.get("minutes")) >= 270]
+        if t_els:
+            best_def = max(t_els, key=lambda x: _i(x.get("minutes")))
+            mins = max(90, _i(best_def.get("minutes")))
+            xgc90 = _f(best_def.get("expected_goals_conceded")) / mins * 90.0
+            team_xgc_per_90[tid] = max(0.65, min(2.2, xgc90))
+        else:
+            team_xgc_per_90[tid] = 1.32
+
+    # Calculate realistic Clean Sheet Probability % for every team in target_gw (Poisson model)
+    clean_sheet_teams: List[Dict[str, Any]] = []
+    for tid, t in teams_by_id.items():
+        gw_fxs = [f for f in team_fixtures.get(tid, []) if f["event"] == target_gw]
+        if not gw_fxs:
+            t["gw_cs_prob"] = 0
+            continue
+        no_cs_prob = 1.0
+        base_def_xgc = team_xgc_per_90.get(tid, 1.32)
+        for fx in gw_fxs:
+            opp = teams_by_id.get(fx["opponent_id"], t)
+            if fx["is_home"]:
+                def_s = max(900, t["str_def_h"])
+                opp_att = max(900, opp["str_att_a"])
+                loc_mult = 0.85
+            else:
+                def_s = max(900, t["str_def_a"])
+                opp_att = max(900, opp["str_att_h"])
+                loc_mult = 1.14
+            str_ratio = (opp_att / def_s) ** 1.8
+            lam = (base_def_xgc * 0.55 + 1.28 * 0.45) * str_ratio * loc_mult + 0.16 * (fx["difficulty"] - 3)
+            lam = max(0.58, min(2.40, lam))
+            p_cs = math.exp(-lam)
+            no_cs_prob *= (1.0 - p_cs)
+        cs_pct = int(round((1.0 - no_cs_prob) * 100))
+        t["gw_cs_prob"] = cs_pct
+        first_fx = gw_fxs[0]
+        opp_team = teams_by_id.get(first_fx["opponent_id"], {})
+        clean_sheet_teams.append({
+            "team_id": tid,
+            "ar_name": t["ar_name"],
+            "short_name": t["short_name"],
+            "badge": t["badge"],
+            "cs_prob": cs_pct,
+            "is_home": first_fx["is_home"],
+            "is_double": len(gw_fxs) >= 2,
+            "opponent_ar": first_fx["opponent_ar"],
+            "opponent_short": first_fx["opponent_short"],
+            "opponent_badge": opp_team.get("badge", ""),
+            "difficulty": first_fx["difficulty"],
+        })
+    clean_sheet_teams.sort(key=lambda x: x["cs_prob"], reverse=True)
 
     players = [
         _compute_player_metrics(
@@ -994,6 +1054,19 @@ def get_fpl_dashboard(force_refresh: bool = False) -> Dict[str, Any]:
 
     tips = _generate_smart_tips(players, captains_sorted, differentials, injuries, fixture_ticker, gw_info)
 
+    # 8.5 Clean Sheet Players (nailed GKP & DEF with highest CS probability + attacking/form upside)
+    clean_sheet_players = sorted(
+        [
+            p for p in players
+            if p["pos_id"] in (1, 2)
+            and p["play_probability"] >= 75
+            and not p["is_blank"]
+            and p.get("cs_prob", 0) >= 22
+        ],
+        key=lambda x: (x["cs_prob"] * 0.72 + x["projected_score"] * 2.4 + x["xgi_per_90"] * 10.0),
+        reverse=True,
+    )[:30]
+
     # All Premier League players sorted by overall rating_10 for the Players Explorer
     all_players = sorted(players, key=lambda x: (x["rating_10"], x["projected_score"], x["total_points"]), reverse=True)
 
@@ -1005,6 +1078,8 @@ def get_fpl_dashboard(force_refresh: bool = False) -> Dict[str, Any]:
         "gw_matches": gw_matches,
         "captains": captains_sorted,
         "differential_captains": diff_captains,
+        "clean_sheet_teams": clean_sheet_teams,
+        "clean_sheet_players": clean_sheet_players,
         "experts_squad": experts_squad,
         "squads": {
             "experts": experts_squad,

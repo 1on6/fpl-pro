@@ -3,11 +3,16 @@
 const state = {
   fpl: null,
   news: null,
-  newsTranslated: {}, // index (1-based) -> {title_ar, summary_ar, fpl_impact}
+  experts: null,
+  newsTranslated: {},    // index (1-based) -> {title_ar, summary_ar, fpl_impact}
+  expertsTranslated: {}, // index (1-based) -> {title_ar, summary_ar, takeaway}
   activeTab: "home",
   activeSquadMode: "experts", // experts | free_hit | wildcard
+  activeCsPos: "all",
+  activeExpertsTopic: "all",
   activeNewsTag: "all",
   playersLimit: 36,
+  chatHistory: [],
   countdownTimer: null,
   autoRefreshTimer: null,
   deferredInstallPrompt: null,
@@ -206,9 +211,10 @@ async function loadAllData(force = false) {
 
   try {
     const q = force ? "?refresh=1" : "";
-    const [fplRes, newsRes] = await Promise.all([
+    const [fplRes, newsRes, expRes] = await Promise.all([
       fetch(`/api/fpl${q}`),
       fetch(`/api/news${q}`),
+      fetch(`/api/experts${q}`),
     ]);
 
     if (!fplRes.ok) {
@@ -217,12 +223,10 @@ async function loadAllData(force = false) {
     }
 
     state.fpl = await fplRes.json();
-    if (newsRes.ok) {
-      state.news = await newsRes.json();
-    }
+    if (newsRes.ok) state.news = await newsRes.json();
+    if (expRes.ok) state.experts = await expRes.json();
 
     indexPlayers(state.fpl);
-    updateKeyIndicator();
     renderAll();
     showBanner("");
   } catch (err) {
@@ -302,7 +306,9 @@ function renderAll() {
   renderSquad();
   renderPlayersExplorer();
   renderCaptains();
+  renderCleanSheets();
   renderInjuriesTab();
+  renderExpertsTab();
   renderTipsTab();
   renderNewsTab();
 }
@@ -648,6 +654,161 @@ function renderCaptains() {
   `).join("");
 }
 
+/* ---------------- Clean Sheets Tab ---------------- */
+function renderCleanSheets() {
+  const teams = state.fpl?.clean_sheet_teams || [];
+  const players = state.fpl?.clean_sheet_players || [];
+
+  $("cs-teams-grid").innerHTML = teams.slice(0, 12).map((t) => `
+    <div class="cs-team-card">
+      <div class="cs-team-head">
+        <div style="display:flex;align-items:center;gap:7px;font-weight:800;font-size:0.9rem">
+          <img class="club-badge" src="${esc(t.badge)}" alt="" />
+          <span>${esc(t.ar_name)}</span>
+        </div>
+        <span class="cs-pct-pill">${t.cs_prob}%</span>
+      </div>
+      <div class="cs-bar"><div class="cs-bar-fill" style="width:${Math.min(100, t.cs_prob * 1.45)}%"></div></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;font-size:0.76rem;color:var(--muted)">
+        <span style="display:inline-flex;align-items:center;gap:4px">
+          ضد ${t.opponent_badge ? `<img class="club-badge" style="width:16px;height:16px" src="${esc(t.opponent_badge)}" alt="" />` : ""} ${esc(t.opponent_ar)}
+        </span>
+        <span class="fdr fdr-${t.difficulty}">${t.is_home ? "أرضه" : "خارج"}</span>
+      </div>
+    </div>
+  `).join("");
+
+  const filtered = state.activeCsPos === "all"
+    ? players
+    : players.filter((p) => String(p.pos_id) === state.activeCsPos);
+
+  $("cs-players-grid").innerHTML = filtered.map((p) => `
+    <div class="inj-card" onclick="openPlayerModal(${p.id})">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+        <div class="player-mini">
+          ${playerImgHtml(p, "avatar")}
+          <div>
+            <div class="p-name">${esc(p.web_name)} <span class="muted small">£${p.price}m</span></div>
+            <div class="p-sub">${esc(p.team_ar)} • ${esc(p.pos_ar)} • ملكية ${p.ownership}%</div>
+          </div>
+        </div>
+        <span class="cs-pct-pill">${p.cs_prob}% CS</span>
+      </div>
+      <div style="margin-top:10px;display:flex;justify-content:space-between;align-items:center;font-size:0.78rem">
+        <span>كلين شيت الموسم: <strong>${p.clean_sheets}</strong> • xGI: <strong>${p.xgi}</strong></span>
+        ${formatFixtureShort(p)}
+      </div>
+      <div style="margin-top:8px;display:flex;justify-content:space-between;align-items:center">
+        ${verdictPill(p)}
+        <span class="pill pill-green">${p.projected_score} نقطة متوقعة</span>
+      </div>
+    </div>
+  `).join("");
+}
+
+/* ---------------- Real Experts Opinions & World Top 10 ---------------- */
+function renderExpertsTab() {
+  const exp = state.experts;
+  if (!exp) {
+    $("world-consensus-box").innerHTML = `<div class="muted">جاري جلب بيانات أوائل العالم والخبراء الحقيقيين...</div>`;
+    return;
+  }
+
+  const wt = exp.world_top || {};
+  $("world-top-gw-pill").textContent = `إحصائيات أوائل العالم — جولة ${wt.gw || state.fpl?.gameweek?.id || ""}`;
+
+  const topCapsHtml = (wt.top_captains || []).map((c) => `
+    <div class="c-player-chip" onclick="openPlayerModal(${c.id})">
+      ${playerImgHtml(c, "")}
+      <div>
+        <strong>${esc(c.web_name)}</strong>
+        <div class="muted" style="font-size:0.7rem">${c.count}/10 مدربين (${c.pct}%)</div>
+      </div>
+    </div>
+  `).join("");
+
+  const mostOwnedHtml = (wt.most_owned || []).slice(0, 10).map((p) => `
+    <div class="c-player-chip" onclick="openPlayerModal(${p.id})">
+      ${playerImgHtml(p, "")}
+      <div>
+        <strong>${esc(p.web_name)}</strong>
+        <div class="muted" style="font-size:0.7rem">${esc(p.team_ar)} • ${p.pct}%</div>
+      </div>
+    </div>
+  `).join("");
+
+  $("world-consensus-box").innerHTML = `
+    <div class="consensus-box">
+      <div class="label">👑 كابتن أوائل العالم العشرة:</div>
+      <div class="consensus-players-row">${topCapsHtml || '<span class="muted small">لا توجد بيانات كبتنة بعد</span>'}</div>
+    </div>
+    <div class="consensus-box">
+      <div class="label">⭐ أكثر اللاعبين تواجداً في تشكيلات أوائل العالم:</div>
+      <div class="consensus-players-row">${mostOwnedHtml || '<span class="muted small">لا توجد بيانات بعد</span>'}</div>
+    </div>
+  `;
+
+  const mgrs = wt.managers || [];
+  if (mgrs.length) {
+    $("world-top-table").innerHTML = `
+      <thead>
+        <tr>
+          <th>الترتيب العالمي</th>
+          <th>المدرب الحقيقي</th>
+          <th>اسم الفريق</th>
+          <th>الكابتن</th>
+          <th>إجمالي النقاط</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${mgrs.map((m) => `
+          <tr>
+            <td><span class="pill pill-gold">#${m.rank}</span></td>
+            <td><strong>${esc(m.manager_name)}</strong></td>
+            <td class="muted">${esc(m.team_name)}</td>
+            <td>${m.captain_id ? `<button class="link-btn" onclick="openPlayerModal(${m.captain_id})">👑 ${esc(m.captain_name)}</button>` : "--"}</td>
+            <td><strong style="color:var(--accent)">${formatNumber(m.total_points)}</strong></td>
+          </tr>
+        `).join("")}
+      </tbody>
+    `;
+  } else {
+    $("world-top-table").innerHTML = `<tbody><tr><td class="muted">تعذّر جلب جدول أوائل العالم حالياً.</td></tr></tbody>`;
+  }
+
+  // Real Expert Articles
+  const articles = exp.articles || [];
+  const filtered = state.activeExpertsTopic === "all"
+    ? articles
+    : articles.filter((a) => a.topic === state.activeExpertsTopic);
+
+  if (!filtered.length) {
+    $("experts-articles-grid").innerHTML = `<div class="card muted">لا توجد مقالات خبراء في هذا التصنيف حالياً.</div>`;
+    return;
+  }
+
+  $("experts-articles-grid").innerHTML = filtered.map((a) => {
+    const origIdx = articles.indexOf(a) + 1;
+    const tr = state.expertsTranslated[origIdx];
+    return `
+      <article class="news-card">
+        <div class="news-body">
+          <div class="news-meta">
+            <span class="pill pill-purple">${esc(a.topic)}</span>
+            <span>${esc(a.source_ar)} • ${formatTimeAgo(a.published_at)}</span>
+          </div>
+          <div class="author-badge">✍️ الخبير: ${esc(a.author)} <span class="muted">(${esc(a.tier)})</span></div>
+          <a class="news-title" href="${esc(a.link)}" target="_blank" rel="noopener">
+            ${tr ? esc(tr.title_ar) : esc(a.title)}
+          </a>
+          <p class="news-summary">${tr ? esc(tr.summary_ar) : esc(a.summary)}</p>
+          ${tr?.takeaway ? `<div class="news-impact">💡 خلاصة رأي الخبير: ${esc(tr.takeaway)}</div>` : ""}
+        </div>
+      </article>
+    `;
+  }).join("");
+}
+
 /* ---------------- Injuries & Starters Tab ---------------- */
 function renderInjuriesTab() {
   const d = state.fpl;
@@ -904,51 +1065,88 @@ window.openPlayerModal = function (playerId) {
 };
 
 /* ---------------- Gemini AI Actions ---------------- */
-async function callAI(action, question = "") {
-  const key = getGeminiKey();
-  const headers = { "Content-Type": "application/json" };
-  if (key) headers["X-Gemini-Key"] = key;
-
+async function callAI(action, question = "", history = []) {
   const res = await fetch("/api/ai", {
     method: "POST",
-    headers,
-    body: JSON.stringify({ action, question }),
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action, question, history }),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    if (res.status === 400 && (data.error || "").includes("مفتاح Gemini")) {
-      openKeyModal();
-    }
-    throw new Error(data.error || "فشل الاتصال بـ Gemini API");
+    throw new Error(data.error || "تعذّر الاتصال بخبير الذكاء الاصطناعي حالياً");
   }
   return data;
 }
 
-function openKeyModal() {
-  $("gemini-key-input").value = getGeminiKey();
-  $("key-modal").classList.remove("hidden");
-}
-
 function bindEvents() {
   $("refresh-btn").addEventListener("click", () => loadAllData(true));
-  $("gemini-key-btn").addEventListener("click", openKeyModal);
-  $("open-key-modal-2").addEventListener("click", openKeyModal);
 
-  $("save-key-btn").addEventListener("click", () => {
-    const val = ($("gemini-key-input").value || "").trim();
-    if (val) localStorage.setItem(STORAGE_KEY_GEMINI, val);
-    else localStorage.removeItem(STORAGE_KEY_GEMINI);
-    updateKeyIndicator();
-    $("key-modal").classList.add("hidden");
-    showBanner(val ? "✅ تم حفظ مفتاح Gemini API محلياً في متصفحك بنجاح." : "تم مسح مفتاح Gemini API.");
-    setTimeout(() => showBanner(""), 3500);
+  // Home shortcut straight to Clean Sheets sub-tab
+  $("jump-cs-btn")?.addEventListener("click", () => {
+    switchTab("captains");
+    document.querySelectorAll("[data-cap-sub]").forEach((b) => b.classList.toggle("active", b.dataset.capSub === "cs-main"));
+    document.querySelectorAll(".cap-sub-panel").forEach((p) => p.classList.toggle("active", p.id === "cap-sub-cs-main"));
   });
 
-  $("clear-key-btn").addEventListener("click", () => {
-    localStorage.removeItem(STORAGE_KEY_GEMINI);
-    $("gemini-key-input").value = "";
-    updateKeyIndicator();
-    $("key-modal").classList.add("hidden");
+  // Captains / Clean Sheets sub-tab switcher
+  document.querySelectorAll("[data-cap-sub]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const target = btn.dataset.capSub;
+      document.querySelectorAll("[data-cap-sub]").forEach((b) => b.classList.toggle("active", b.dataset.capSub === target));
+      document.querySelectorAll(".cap-sub-panel").forEach((p) => p.classList.toggle("active", p.id === `cap-sub-${target}`));
+    });
+  });
+
+  // Clean Sheets position filter
+  document.querySelectorAll("#cs-pos-filters .chip").forEach((c) => {
+    c.addEventListener("click", () => {
+      state.activeCsPos = c.dataset.csPos;
+      document.querySelectorAll("#cs-pos-filters .chip").forEach((x) => x.classList.toggle("active", x === c));
+      renderCleanSheets();
+    });
+  });
+
+  // Tips / News sub-tab switcher
+  document.querySelectorAll("[data-tips-sub]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const target = btn.dataset.tipsSub;
+      document.querySelectorAll("[data-tips-sub]").forEach((b) => b.classList.toggle("active", b.dataset.tipsSub === target));
+      document.querySelectorAll(".tips-sub-panel").forEach((p) => p.classList.toggle("active", p.id === `tips-sub-${target}`));
+    });
+  });
+
+  // Experts topic filter
+  document.querySelectorAll("#experts-topic-filters .chip").forEach((c) => {
+    c.addEventListener("click", () => {
+      state.activeExpertsTopic = c.dataset.topic;
+      document.querySelectorAll("#experts-topic-filters .chip").forEach((x) => x.classList.toggle("active", x === c));
+      renderExpertsTab();
+    });
+  });
+
+  // Translate Experts articles via Gemini
+  $("translate-experts-btn")?.addEventListener("click", async () => {
+    const btn = $("translate-experts-btn");
+    const st = $("experts-translate-status");
+    btn.disabled = true;
+    btn.textContent = "⏳ جاري تلخيص آراء الخبراء...";
+    st.classList.add("hidden");
+    try {
+      const res = await callAI("translate_experts");
+      if (Array.isArray(res.items) && res.items.length) {
+        res.items.forEach((item) => { state.expertsTranslated[item.index] = item; });
+        renderExpertsTab();
+        st.textContent = `✅ تم ترجمة وتلخيص ${res.items.length} رأياً ومقالاً لخبراء الفانتزي!`;
+        st.classList.remove("error", "hidden");
+      }
+    } catch (err) {
+      st.textContent = err.message;
+      st.classList.add("error");
+      st.classList.remove("hidden");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "✨ ترجم ولخّص آراء الخبراء للعربي";
+    }
   });
 
   $("inj-search").addEventListener("input", renderFilteredInjuries);
@@ -1043,25 +1241,41 @@ function bindEvents() {
     }
   });
 
-  // Ask AI Chat
+  // Ask AI Chat (with conversation history & smart player detection chips!)
   const submitQuestion = async (q) => {
     if (!q.trim()) return;
     const log = $("ai-chat-log");
     log.innerHTML += `<div class="chat-bubble user">${esc(q)}</div>`;
     const thinkingId = "thinking-" + Date.now();
-    log.innerHTML += `<div id="${thinkingId}" class="chat-bubble bot muted">⏳ جاري تحليل بيانات الجولة والإجابة...</div>`;
+    log.innerHTML += `<div id="${thinkingId}" class="chat-bubble bot muted">⏳ جاري البحث في قاعدة بيانات الـ 695 لاعب وتحليل سؤالك...</div>`;
     log.scrollTop = log.scrollHeight;
     $("ai-question-input").value = "";
     try {
-      const res = await callAI("ask", q);
+      const res = await callAI("ask", q, state.chatHistory);
+      state.chatHistory.push({ role: "user", text: q });
+      state.chatHistory.push({ role: "bot", text: res.text || "" });
+      if (state.chatHistory.length > 8) state.chatHistory = state.chatHistory.slice(-8);
+
+      let matchedHtml = "";
+      if (Array.isArray(res.matched_players) && res.matched_players.length) {
+        matchedHtml = `<div class="matched-chips-row">
+          <span class="muted small">🔍 بطاقة اللاعب:</span>
+          ${res.matched_players.map((mp) => `<button class="chip" onclick="openPlayerModal(${mp.id})">${esc(mp.web_name)} (${esc(mp.team_ar)}) • ${mp.rating_10}/10</button>`).join("")}
+        </div>`;
+      }
       $(thinkingId).classList.remove("muted");
-      $(thinkingId).innerHTML = renderMarkdown(res.text);
+      $(thinkingId).innerHTML = renderMarkdown(res.text) + matchedHtml;
     } catch (err) {
       $(thinkingId).style.color = "#fda4af";
       $(thinkingId).textContent = err.message;
     }
     log.scrollTop = log.scrollHeight;
   };
+
+  $("clear-chat-btn")?.addEventListener("click", () => {
+    state.chatHistory = [];
+    $("ai-chat-log").innerHTML = `<div class="chat-bubble bot"><div class="ai-rich"><p>تم مسح المحادثة. اكتب اسم أي لاعب أو سؤالك الجديد! ⚽</p></div></div>`;
+  });
 
   $("ai-chat-form").addEventListener("submit", (e) => {
     e.preventDefault();
@@ -1127,7 +1341,6 @@ function initPWA() {
 document.addEventListener("DOMContentLoaded", () => {
   bindNavigation();
   bindEvents();
-  updateKeyIndicator();
   initPWA();
   loadAllData(false);
 

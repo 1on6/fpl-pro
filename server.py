@@ -13,6 +13,7 @@ if str(ROOT_DIR) not in sys.path:
 
 from backend.fpl_engine import get_fpl_dashboard
 from backend.news_engine import get_pl_news
+from backend.experts_engine import get_real_experts
 from backend.gemini_engine import run_ai_action
 
 mimetypes.add_type("application/manifest+json", ".webmanifest")
@@ -66,6 +67,14 @@ class FPLRequestHandler(BaseHTTPRequestHandler):
             except Exception as exc:
                 return self._send_json(502, {"error": str(exc)})
 
+        if path == "/api/experts":
+            try:
+                fpl_data = get_fpl_dashboard(force_refresh=False)
+                data = get_real_experts(fpl_data, force_refresh=force)
+                return self._send_json(200, data)
+            except Exception as exc:
+                return self._send_json(502, {"error": str(exc)})
+
         # Static file serving from public/
         rel_path = "index.html" if path in ("/", "") else path.lstrip("/")
         safe_path = (PUBLIC_DIR / rel_path).resolve()
@@ -103,17 +112,21 @@ class FPLRequestHandler(BaseHTTPRequestHandler):
 
         action = body.get("action", "briefing")
         question = body.get("question", "")
+        history = body.get("history") if isinstance(body.get("history"), list) else []
         api_key = self.headers.get("X-Gemini-Key") or body.get("api_key")
 
         try:
             fpl_data = get_fpl_dashboard(force_refresh=False)
             news_data = get_pl_news(force_refresh=False) if action == "translate_news" else None
+            experts_data = get_real_experts(fpl_data, force_refresh=False) if action == "translate_experts" else None
             result = run_ai_action(
                 action=action,
                 api_key=api_key,
                 fpl_data=fpl_data,
                 news_data=news_data,
+                experts_data=experts_data,
                 question=question,
+                history=history,
             )
             return self._send_json(200, result)
         except ValueError as ve:

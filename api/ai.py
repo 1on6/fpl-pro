@@ -9,6 +9,7 @@ if str(ROOT) not in sys.path:
 
 from backend.fpl_engine import get_fpl_dashboard
 from backend.news_engine import get_pl_news
+from backend.experts_engine import get_real_experts
 from backend.gemini_engine import run_ai_action
 
 
@@ -31,17 +32,21 @@ class handler(BaseHTTPRequestHandler):
 
         action = body.get("action", "briefing")
         question = body.get("question", "")
+        history = body.get("history") if isinstance(body.get("history"), list) else []
         api_key = self.headers.get("X-Gemini-Key") or body.get("api_key")
 
         try:
             fpl_data = get_fpl_dashboard(force_refresh=False)
             news_data = get_pl_news(force_refresh=False) if action == "translate_news" else None
+            experts_data = get_real_experts(fpl_data, force_refresh=False) if action == "translate_experts" else None
             res = run_ai_action(
                 action=action,
                 api_key=api_key,
                 fpl_data=fpl_data,
                 news_data=news_data,
+                experts_data=experts_data,
                 question=question,
+                history=history,
             )
             self._send(200, res)
         except ValueError as ve:
