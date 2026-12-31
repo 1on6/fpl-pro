@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Tajawal:wght@500;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=3" />
+  <link rel="stylesheet" href="/styles.css?v=4" />
 </head>
 <body>
   <!-- Top Header -->
@@ -30,12 +30,13 @@
 
       <nav class="desktop-nav" aria-label="القائمة الرئيسية">
         <button class="nav-btn active" data-tab="home">الرئيسية</button>
-        <button class="nav-btn" data-tab="squad">تشكيلة الخبراء</button>
+        <button class="nav-btn" data-tab="squad">التشكيلات</button>
+        <button class="nav-btn" data-tab="players">🔍 كل اللاعبين</button>
         <button class="nav-btn" data-tab="captains">أفضل كابتن</button>
-        <button class="nav-btn" data-tab="injuries">الإصابات والمشاركة</button>
+        <button class="nav-btn" data-tab="injuries">الإصابات</button>
         <button class="nav-btn" data-tab="tips">نصائح والجدول</button>
-        <button class="nav-btn" data-tab="news">أخبار الدوري</button>
-        <button class="nav-btn nav-ai" data-tab="ai">✨ خبير Gemini</button>
+        <button class="nav-btn" data-tab="news">الأخبار</button>
+        <button class="nav-btn nav-ai" data-tab="ai">✨ Gemini</button>
       </nav>
 
       <div class="topbar-actions">
@@ -64,9 +65,9 @@
           <h1 class="hero-title" id="hero-title">مركز فانتزي الدوري الإنجليزي الذكي</h1>
           <p class="hero-desc">بيانات حية من FPL الرسمية، متابعة لحظية للإصابات واحتمالية المشاركة، ترشيحات الكبتنة، وتشكيلة الخبراء المثالية لكل جولة.</p>
           <div class="hero-cta-row">
-            <button class="btn btn-primary" data-tab-jump="squad">عرض تشكيلة الخبراء</button>
-            <button class="btn btn-secondary" data-tab-jump="captains">👑 أفضل كابتن للجولة</button>
-            <button class="btn btn-ghost" data-tab-jump="ai">✨ النشرة الذكية بـ Gemini</button>
+            <button class="btn btn-primary" data-tab-jump="squad">⭐ التشكيلات (فري هيت / وايلد كارد)</button>
+            <button class="btn btn-secondary" data-tab-jump="players">🔍 كل اللاعبين والتقييم</button>
+            <button class="btn btn-ghost" data-tab-jump="captains">👑 أفضل كابتن</button>
           </div>
         </div>
         <div class="countdown-box">
@@ -123,12 +124,18 @@
       </div>
     </section>
 
-    <!-- TAB 2: EXPERTS SQUAD -->
+    <!-- TAB 2: SQUADS (EXPERTS / FREE HIT / WILDCARD) -->
     <section id="tab-squad" class="tab-panel">
+      <div class="squad-mode-bar" id="squad-mode-bar">
+        <button class="mode-btn active" data-squad-mode="experts">⭐ تشكيلة الخبراء</button>
+        <button class="mode-btn" data-squad-mode="free_hit">⚡ فري هيت (Free Hit)</button>
+        <button class="mode-btn" data-squad-mode="wildcard">🃏 وايلد كارد (Wildcard)</button>
+      </div>
+
       <div class="section-header">
         <div>
-          <h2>⭐ تشكيلة الخبراء المثالية للجولة</h2>
-          <p class="muted">محسوبة آلياً ضمن ميزانية £100m وبحد أقصى 3 لاعبين من نفس النادي بناءً على التوقعات، الفورمة، xGI، وسهولة المباريات.</p>
+          <h2 id="squad-title">⭐ تشكيلة الخبراء المثالية للجولة</h2>
+          <p class="muted" id="squad-subtitle">محسوبة آلياً ضمن ميزانية £100m وبحد أقصى 3 لاعبين من نفس النادي بناءً على التوقعات، الفورمة، xGI، وسهولة المباريات.</p>
         </div>
         <div class="squad-meta-pills" id="squad-meta-pills"></div>
       </div>
@@ -144,9 +151,67 @@
         </div>
 
         <div class="bench-bar">
-          <div class="bench-label">دكة البدلاء (مرتّبة بالأولوية)</div>
+          <div class="bench-label" id="bench-label">دكة البدلاء (مرتّبة بالأولوية)</div>
           <div id="bench-row" class="bench-row"></div>
         </div>
+      </div>
+    </section>
+
+    <!-- TAB 2.5: ALL PLAYERS EXPLORER -->
+    <section id="tab-players" class="tab-panel">
+      <div class="section-header">
+        <div>
+          <h2>🔍 قاعدة بيانات كل لاعبي الدوري الإنجليزي</h2>
+          <p class="muted">تصفّح إحصائيات أي لاعب، مبارياته الخمس القادمة، تقييمه من 10، ونصيحة واضحة: هل تجيبه الآن أم تتجنبه؟</p>
+        </div>
+        <span class="pill pill-cyan" id="players-total-pill">جاري التحميل...</span>
+      </div>
+
+      <div class="players-filters-grid">
+        <input type="search" id="pl-search" class="input" placeholder="ابحث باسم اللاعب أو النادي (مثال: Haaland, Salah, آرسنال)..." />
+        <select id="pl-pos-filter" class="select">
+          <option value="all">كل المراكز</option>
+          <option value="1">حراس مرمى (GKP)</option>
+          <option value="2">مدافعون (DEF)</option>
+          <option value="3">خط وسط (MID)</option>
+          <option value="4">مهاجمون (FWD)</option>
+        </select>
+        <select id="pl-club-filter" class="select">
+          <option value="all">كل الأندية</option>
+        </select>
+        <select id="pl-price-filter" class="select">
+          <option value="all">أي سعر</option>
+          <option value="5.0">£5.0m أو أقل</option>
+          <option value="6.5">£6.5m أو أقل</option>
+          <option value="8.0">£8.0m أو أقل</option>
+          <option value="10.0">£10.0m أو أقل</option>
+        </select>
+        <select id="pl-verdict-filter" class="select">
+          <option value="all">كل التوصيات</option>
+          <option value="buy">✅ جيبه بقوة</option>
+          <option value="consider">👀 خيار جيد</option>
+          <option value="hold">🟡 احتفظ به / راقبه</option>
+          <option value="avoid">❌ لا تجيبه حالياً</option>
+        </select>
+        <select id="pl-sort" class="select">
+          <option value="rating">الترتيب: الأعلى تقييماً (/10)</option>
+          <option value="projected">الترتيب: توقع الجولة القادمة</option>
+          <option value="points">الترتيب: إجمالي النقاط</option>
+          <option value="form">الترتيب: الفورمة الحالية</option>
+          <option value="ownership">الترتيب: الأعلى ملكية</option>
+          <option value="price_asc">الترتيب: الأرخص سعراً</option>
+          <option value="price_desc">الترتيب: الأغلى سعراً</option>
+        </select>
+      </div>
+
+      <div class="players-count-bar">
+        <span id="pl-shown-count" class="muted small">--</span>
+        <button id="pl-reset-btn" class="link-btn">إعادة ضبط الفلاتر</button>
+      </div>
+
+      <div id="all-players-grid" class="explorer-grid"></div>
+      <div class="load-more-wrap">
+        <button id="pl-load-more" class="btn btn-secondary hidden">عرض المزيد من اللاعبين ↓</button>
       </div>
     </section>
 
@@ -324,14 +389,19 @@
     </section>
   </main>
 
+  <footer class="site-footer">
+    <p>فانتزي برو (FPL Pro Arabia) — منصة تحليل مستقلة لمدربي الفانتزي، غير تابعة رسمياً للدوري الإنجليزي الممتاز (Premier League). البيانات والإحصائيات تتحدث تلقائياً.</p>
+  </footer>
+
   <!-- Mobile Bottom Navigation -->
   <nav class="mobile-nav" aria-label="التنقل السريع">
-    <button class="mnav-btn active" data-tab="home"><span>🏠</span><small>الرئيسية</small></button>
-    <button class="mnav-btn" data-tab="squad"><span>⭐</span><small>التشكيلة</small></button>
+    <button class="mnav-btn active" data-tab="home"><span>🏠</span><small>رئيسية</small></button>
+    <button class="mnav-btn" data-tab="squad"><span>⭐</span><small>تشكيلات</small></button>
+    <button class="mnav-btn" data-tab="players"><span>🔍</span><small>اللاعبين</small></button>
     <button class="mnav-btn" data-tab="captains"><span>👑</span><small>الكابتن</small></button>
-    <button class="mnav-btn" data-tab="injuries"><span>🚑</span><small>الإصابات</small></button>
+    <button class="mnav-btn" data-tab="injuries"><span>🚑</span><small>إصابات</small></button>
     <button class="mnav-btn" data-tab="tips"><span>💡</span><small>نصائح</small></button>
-    <button class="mnav-btn" data-tab="news"><span>📰</span><small>الأخبار</small></button>
+    <button class="mnav-btn" data-tab="news"><span>📰</span><small>أخبار</small></button>
     <button class="mnav-btn" data-tab="ai"><span>✨</span><small>Gemini</small></button>
   </nav>
 
@@ -367,6 +437,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=3"></script>
+  <script src="/app.js?v=4"></script>
 </body>
 </html>

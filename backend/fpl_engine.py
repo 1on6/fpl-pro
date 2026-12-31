@@ -315,9 +315,124 @@ def _compute_player_metrics(
         2,
     )
 
+    # Free Hit score: 100% single-GW explosive ceiling (heavy weight on THIS GW fixture, home, DGW, ep_next)
+    fh_fdr_boost = (3.4 - avg_fdr) * 1.15
+    free_hit_score = round(
+        max(
+            0.0,
+            (ep_next * 0.55 + form * 0.25 + min(3.8, xgi_per_90 * 3.8) * 0.35 + fh_fdr_boost + (0.45 if has_home else 0.0) + pen_boost)
+            * (1.82 if is_double else (0.0 if is_blank else 1.0))
+            * (1.0 if play_pct >= 85 else (play_pct / 105.0)),
+        ),
+        2,
+    )
+
+    # Wildcard score: next 5 GWs sustainability (easy 5-GW schedule, nailed minutes, ppg, form, value)
+    fdr5_boost = (3.3 - fdr_5) * 1.35
+    value_per_m = (ppg / max(4.0, price)) * 2.2
     status_code = el.get("status", "a")
+    wc_fit_mult = 0.15 if status_code in ("i", "u", "n") else (0.65 if status_code == "s" else (0.8 if status_code == "d" else 1.0))
+    wc_nailed = 1.05 if play_pct >= 90 else (0.95 if play_pct >= 80 else (0.65 if play_pct >= 60 else 0.3))
+    wildcard_score = round(
+        max(
+            0.0,
+            (ppg * 0.35 + form * 0.30 + ep_next * 0.20 + min(3.5, xgi_per_90 * 3.2) * 0.30 + fdr5_boost + value_per_m * 0.35 + pen_boost * 0.7)
+            * wc_fit_mult
+            * wc_nailed,
+        ),
+        2,
+    )
+
     status_info = STATUS_MAP.get(status_code, STATUS_MAP["a"])
     raw_news = (el.get("news") or "").strip()
+
+    # Player overall Rating out of 10 + Clear Buy/Avoid Verdict in Arabic
+    # Smoothly calibrated so nailed regular starters score 5.5-7.5 and elite in-form stars score 7.6-9.8
+    raw_10 = (
+        1.6
+        + min(2.7, projected_score * 0.42)
+        + min(2.2, wildcard_score * 0.34)
+        + min(1.5, form * 0.23)
+        + min(1.1, ppg * 0.22)
+        + min(0.8, max(0.0, (3.6 - fdr_5) * 0.55))
+        + (0.45 if el.get("penalties_order") == 1 else 0.0)
+        + (0.45 if play_pct >= 90 else (0.15 if play_pct >= 75 else (-2.2 if play_pct < 40 else -0.8)))
+    )
+    if status_code in ("i", "u", "n"):
+        raw_10 = min(raw_10 * 0.35, 3.2)
+    elif status_code == "s":
+        raw_10 = min(raw_10 * 0.55, 4.5)
+    elif status_code == "d":
+        raw_10 = min(raw_10 * 0.85, 7.2)
+    if minutes == 0 and finished_gws >= 3:
+        raw_10 = min(raw_10, 2.2)
+    rating_10 = round(max(1.0, min(9.9, raw_10)), 1)
+
+    if status_code in ("i", "u", "n") or play_pct < 35:
+        verdict = "avoid"
+        verdict_ar = "لا تجيبه حالياً"
+    elif status_code == "s":
+        verdict = "avoid"
+        verdict_ar = "موقوف — لا تجيبه"
+    elif rating_10 >= 7.6 and play_pct >= 75 and not is_blank:
+        verdict = "buy"
+        verdict_ar = "جيبه بقوة"
+    elif rating_10 >= 6.4 and play_pct >= 65:
+        verdict = "consider"
+        verdict_ar = "خيار جيد"
+    elif rating_10 >= 5.2 and play_pct >= 50:
+        verdict = "hold"
+        verdict_ar = "احتفظ به / راقبه"
+    else:
+        verdict = "avoid"
+        verdict_ar = "لا تجيبه حالياً"
+
+    verdict_reasons: List[str] = []
+    if status_code == "i":
+        verdict_reasons.append(f"اللاعب مصاب حالياً ({_translate_news_ar(raw_news) or 'غير جاهز'})")
+    elif status_code == "s":
+        verdict_reasons.append(f"موقوف حالياً ({_translate_news_ar(raw_news) or 'بطاقات/إيقاف'})")
+    elif status_code == "d":
+        verdict_reasons.append(f"شكوك حول مشاركته ({el.get('chance_of_playing_next_round') or 50}%) — انتظر المؤتمر الصحفي")
+    elif play_pct >= 90:
+        verdict_reasons.append("أساسي مضمون ويلعب دقائق ثابتة مع فريقه")
+    elif play_pct < 50:
+        verdict_reasons.append("دقائق لعبه قليلة جداً أو عرضة مستمرة للدكة")
+
+    if is_double:
+        verdict_reasons.append("عنده جولة مزدوجة (مباراتان) — فرصة ممتازة للنقاط!")
+    elif is_blank:
+        verdict_reasons.append("لا يملك مباراة في هذه الجولة (Blank GW)")
+    elif fdr_5 <= 2.65:
+        verdict_reasons.append(f"جدول مبارياته القادم سهل جداً (متوسط صعوبة {fdr_5}/5)")
+    elif fdr_5 >= 3.45:
+        verdict_reasons.append(f"جدول مبارياته القادم صعب نسبياً (متوسط صعوبة {fdr_5}/5)")
+
+    if form >= 5.5:
+        verdict_reasons.append(f"يمر بفورمة رائعة حالياً ({form} نقطة/مباراة)")
+    elif form <= 2.0 and minutes > 0:
+        verdict_reasons.append(f"مستواه الرقمي منخفض مؤخراً (فورمة {form})")
+
+    if el.get("penalties_order") == 1:
+        verdict_reasons.append("المسدد الأول لركلات الجزاء مما يرفع سقف نقاطه")
+    elif xgi_per_90 >= 0.45:
+        verdict_reasons.append(f"خطورة هجومية واضحة في الأرقام (xGI/90 = {round(xgi_per_90, 2)})")
+    elif ppg / max(4.0, price) >= 0.65 and minutes >= 270:
+        verdict_reasons.append(f"قيمة ممتازة مقابل سعره (£{price}m)")
+
+    if not verdict_reasons:
+        verdict_reasons.append(f"معدل نقاطه {round(ppg, 1)}/مباراة وتوقعه للجولة {projected_score} نقطة")
+
+    compact_upcoming = [
+        {
+            "event": f["event"],
+            "opponent_short": f["opponent_short"],
+            "opponent_ar": f["opponent_ar"],
+            "is_home": f["is_home"],
+            "difficulty": f["difficulty"],
+        }
+        for f in upcoming[:5]
+    ]
 
     return {
         "id": el["id"],
@@ -368,14 +483,20 @@ def _compute_player_metrics(
         "news": raw_news,
         "news_ar": _translate_news_ar(raw_news),
         "news_added": el.get("news_added"),
-        "gw_fixtures": gw_fixtures,
-        "upcoming_fixtures": upcoming[:5],
+        "gw_fixtures": [f for f in compact_upcoming if f["event"] == target_gw],
+        "upcoming_fixtures": compact_upcoming,
         "is_blank": is_blank,
         "is_double": is_double,
         "gw_fdr": round(avg_fdr, 1),
         "fdr_5": fdr_5,
         "projected_score": projected_score,
+        "free_hit_score": free_hit_score,
+        "wildcard_score": wildcard_score,
         "captain_score": captain_score,
+        "rating_10": rating_10,
+        "verdict": verdict,
+        "verdict_ar": verdict_ar,
+        "verdict_reasons": verdict_reasons[:4],
     }
 
 
@@ -405,28 +526,45 @@ def _build_captain_reasons(p: Dict[str, Any]) -> List[str]:
     return reasons[:4]
 
 
-def _build_experts_squad(players: List[Dict[str, Any]]) -> Dict[str, Any]:
+def _build_squad_by_mode(players: List[Dict[str, Any]], mode: str = "experts") -> Dict[str, Any]:
     """
-    Builds a realistic, high-scoring Experts / Scout XI within £100.0m budget (15 players: 2 GK, 5 DEF, 5 MID, 3 FWD),
-    max 3 players per club, then picks the optimal valid starting XI + 4 bench + Captain & Vice-Captain.
+    Builds a £100.0m valid 15-man FPL squad (2 GK, 5 DEF, 5 MID, 3 FWD, max 3/club) for:
+      - 'experts': balanced GW optimal XI
+      - 'free_hit': ultra-cheap bench so maximum £ goes into THIS single GW explosive XI
+      - 'wildcard': deep playable 15-man squad targeting the best next-5-GW fixtures & nailed starters
     """
-    # Filter to fit/likely players with non-blank fixtures (fallback to all available if preseason)
-    pool = [p for p in players if p["play_probability"] >= 70 and not p["is_blank"]]
+    if mode == "free_hit":
+        score_key = "free_hit_score"
+        pool = [p for p in players if p["play_probability"] >= 75 and not p["is_blank"]]
+        bench_mode = "cheapest"
+        price_penalty = 0.04
+        title_ar = "تشكيلة الفري هيت (Free Hit)"
+        subtitle_ar = "مبنية لجولة واحدة فقط: أرخص دكة ممكنة لضخ كامل الميزانية في أقوى 11 لاعب أساسي لأعلى سقف نقاط هذه الجولة."
+    elif mode == "wildcard":
+        score_key = "wildcard_score"
+        pool = [p for p in players if p["play_probability"] >= 78 and p["status"] == "a"]
+        bench_mode = "playable"
+        price_penalty = 0.14
+        title_ar = "تشكيلة الوايلد كارد (Wildcard)"
+        subtitle_ar = "مبنية للـ 5 جولات القادمة: أفضل جدول مباريات + أساسيين مضمونين + دكة بدلاء فعّالة تشارك أساسياً."
+    else:
+        score_key = "projected_score"
+        pool = [p for p in players if p["play_probability"] >= 70 and not p["is_blank"]]
+        bench_mode = "balanced"
+        price_penalty = 0.11
+        title_ar = "تشكيلة الخبراء المثالية"
+        subtitle_ar = "متوازنة ضمن ميزانية £100m وبحد أقصى 3 لاعبين من نفس النادي بناءً على التوقعات، الفورمة، xGI وصعوبة المباريات."
+
     if len(pool) < 40:
         pool = [p for p in players if p["status"] in ("a", "d")]
 
-    quotas = {1: 2, 2: 5, 3: 5, 4: 3}
-    # Start with cheapest active squad to guarantee budget feasibility
     by_pos: Dict[int, List[Dict[str, Any]]] = {1: [], 2: [], 3: [], 4: []}
     for p in pool:
         by_pos[p["pos_id"]].append(p)
 
-    # Sort each position by projected score desc
     for pos in by_pos:
-        by_pos[pos].sort(key=lambda x: (x["projected_score"], x["total_points"]), reverse=True)
+        by_pos[pos].sort(key=lambda x: (x[score_key], x["total_points"]), reverse=True)
 
-    # Build starting-focused budget plan:
-    # Pick 4 reliable budget bench players + 11 elite starters within £100m
     budget_limit = 100.0
     squad: List[Dict[str, Any]] = []
     used_ids = set()
@@ -441,22 +579,48 @@ def _build_experts_squad(players: List[Dict[str, Any]]) -> Dict[str, Any]:
             return False
         return True
 
-    # 1) Pick 1 budget backup GK + 1 budget DEF + 1 budget MID + 1 budget FWD (total ~£18-19m)
-    bench_targets = [(1, 4.6), (2, 4.6), (3, 5.2), (4, 5.5)]
-    for pos, max_p in bench_targets:
-        cands = [p for p in by_pos[pos] if p["price"] <= max_p]
-        if not cands:
-            cands = sorted(by_pos[pos], key=lambda x: x["price"])
-        for c in cands:
-            if can_add(c, budget_limit):
-                squad.append(c)
-                used_ids.add(c["id"])
-                team_counts[c["team_id"]] = team_counts.get(c["team_id"], 0) + 1
-                break
+    # 1) Pick 4 bench slots according to strategy
+    if bench_mode == "cheapest":
+        # Free Hit: pick the absolute cheapest legal players from ALL players to maximize XI budget!
+        for pos in (1, 2, 3, 4):
+            cands = sorted(
+                [p for p in players if p["pos_id"] == pos],
+                key=lambda x: (x["price"], -x["play_probability"], -x[score_key]),
+            )
+            for c in cands:
+                if can_add(c, budget_limit):
+                    squad.append(c)
+                    used_ids.add(c["id"])
+                    team_counts[c["team_id"]] = team_counts.get(c["team_id"], 0) + 1
+                    break
+    elif bench_mode == "playable":
+        # Wildcard: pick cheap but nailed/playing bench assets
+        wc_bench = [(1, 4.7), (2, 4.7), (3, 5.6), (4, 6.0)]
+        for pos, max_p in wc_bench:
+            cands = [p for p in by_pos[pos] if p["price"] <= max_p and p["play_probability"] >= 80]
+            if not cands:
+                cands = sorted(by_pos[pos], key=lambda x: x["price"])
+            for c in cands:
+                if can_add(c, budget_limit):
+                    squad.append(c)
+                    used_ids.add(c["id"])
+                    team_counts[c["team_id"]] = team_counts.get(c["team_id"], 0) + 1
+                    break
+    else:
+        bench_targets = [(1, 4.6), (2, 4.6), (3, 5.2), (4, 5.5)]
+        for pos, max_p in bench_targets:
+            cands = [p for p in by_pos[pos] if p["price"] <= max_p]
+            if not cands:
+                cands = sorted(by_pos[pos], key=lambda x: x["price"])
+            for c in cands:
+                if can_add(c, budget_limit):
+                    squad.append(c)
+                    used_ids.add(c["id"])
+                    team_counts[c["team_id"]] = team_counts.get(c["team_id"], 0) + 1
+                    break
 
-    # Remaining slots to fill: 1 GK, 4 DEF, 4 MID, 2 FWD = 11 starters!
+    # 2) Fill remaining 11 starter slots: 1 GK, 4 DEF, 4 MID, 2 FWD
     starter_slots = [1, 4, 4, 3, 3, 3, 3, 2, 2, 2, 2]
-    # Estimate minimum cost per remaining slot to avoid busting budget
     min_pos_cost = {
         pos: (min(p["price"] for p in by_pos[pos]) if by_pos[pos] else 4.5)
         for pos in (1, 2, 3, 4)
@@ -464,16 +628,13 @@ def _build_experts_squad(players: List[Dict[str, Any]]) -> Dict[str, Any]:
 
     current_cost = sum(p["price"] for p in squad)
 
-    # First pass: pick top value/score players while keeping reserve for remaining slots
     for idx, pos in enumerate(starter_slots):
         remaining_after = starter_slots[idx + 1 :]
         reserve = sum(min_pos_cost[rpos] for rpos in remaining_after)
         max_affordable = budget_limit - current_cost - reserve
 
-        # Prefer high projected_score (weighted slightly by value so we don't blow all £80m on 3 players)
         cands = [p for p in by_pos[pos] if can_add(p, max_affordable)]
         if not cands:
-            # Relax affordability strictly to cheapest legal player
             cands = sorted(
                 [p for p in players if p["pos_id"] == pos and p["id"] not in used_ids and team_counts.get(p["team_id"], 0) < 3],
                 key=lambda x: x["price"],
@@ -481,9 +642,8 @@ def _build_experts_squad(players: List[Dict[str, Any]]) -> Dict[str, Any]:
         if not cands:
             continue
 
-        # Score blend: early picks take highest projected, balanced with price
         cands.sort(
-            key=lambda x: x["projected_score"] - max(0.0, (x["price"] - 7.5) * 0.12),
+            key=lambda x: x[score_key] - max(0.0, (x["price"] - 7.5) * price_penalty),
             reverse=True,
         )
         chosen = cands[0]
@@ -492,24 +652,24 @@ def _build_experts_squad(players: List[Dict[str, Any]]) -> Dict[str, Any]:
         team_counts[chosen["team_id"]] = team_counts.get(chosen["team_id"], 0) + 1
         current_cost = round(current_cost + chosen["price"], 1)
 
-    # Local upgrade pass: spend remaining budget upgrading any starter to a higher projected_score player
-    for _ in range(30):
+    # 3) Local upgrade pass (for Free Hit, only upgrade the 11 starters i >= 4 so bench stays ultra-cheap!)
+    upgrade_indices = list(range(4, len(squad))) if bench_mode == "cheapest" else list(range(len(squad)))
+    for _ in range(45):
         improved = False
         remaining_budget = round(budget_limit - sum(p["price"] for p in squad), 1)
-        squad_sorted = sorted(range(len(squad)), key=lambda i: squad[i]["projected_score"])
+        squad_sorted = sorted(upgrade_indices, key=lambda i: squad[i][score_key])
         for i in squad_sorted:
             cur = squad[i]
             pos = cur["pos_id"]
             best_upgrade = None
-            for cand in by_pos[pos][:35]:
+            for cand in by_pos[pos][:80]:
                 if cand["id"] in used_ids:
                     continue
-                if cand["projected_score"] <= cur["projected_score"] + 0.15:
+                if cand[score_key] <= cur[score_key] + 0.05:
                     continue
                 price_diff = round(cand["price"] - cur["price"], 1)
                 if price_diff > remaining_budget + 1e-6:
                     continue
-                # Check club limit
                 new_club_count = team_counts.get(cand["team_id"], 0) + (0 if cand["team_id"] == cur["team_id"] else 1)
                 if new_club_count > 3:
                     continue
@@ -526,11 +686,44 @@ def _build_experts_squad(players: List[Dict[str, Any]]) -> Dict[str, Any]:
         if not improved:
             break
 
-    # Pick optimal valid starting XI from the 15-man squad
-    gks = sorted([p for p in squad if p["pos_id"] == 1], key=lambda x: x["projected_score"], reverse=True)
-    defs = sorted([p for p in squad if p["pos_id"] == 2], key=lambda x: x["projected_score"], reverse=True)
-    mids = sorted([p for p in squad if p["pos_id"] == 3], key=lambda x: x["projected_score"], reverse=True)
-    fwds = sorted([p for p in squad if p["pos_id"] == 4], key=lambda x: x["projected_score"], reverse=True)
+    # Extra pass for Free Hit if budget still remains: upgrade starters by projected_score/captain_score
+    if bench_mode == "cheapest":
+        for _ in range(15):
+            remaining_budget = round(budget_limit - sum(p["price"] for p in squad), 1)
+            if remaining_budget < 0.5:
+                break
+            improved = False
+            for i in sorted(range(4, len(squad)), key=lambda idx: squad[idx]["projected_score"]):
+                cur = squad[i]
+                pos = cur["pos_id"]
+                cands = sorted(by_pos[pos][:80], key=lambda x: (x["projected_score"], x["free_hit_score"]), reverse=True)
+                for cand in cands:
+                    if cand["id"] in used_ids:
+                        continue
+                    if cand["projected_score"] <= cur["projected_score"] + 0.15:
+                        continue
+                    if round(cand["price"] - cur["price"], 1) > remaining_budget + 1e-6:
+                        continue
+                    new_club_count = team_counts.get(cand["team_id"], 0) + (0 if cand["team_id"] == cur["team_id"] else 1)
+                    if new_club_count > 3:
+                        continue
+                    used_ids.remove(cur["id"])
+                    team_counts[cur["team_id"]] -= 1
+                    squad[i] = cand
+                    used_ids.add(cand["id"])
+                    team_counts[cand["team_id"]] = team_counts.get(cand["team_id"], 0) + 1
+                    improved = True
+                    break
+                if improved:
+                    break
+            if not improved:
+                break
+
+    # 4) Pick optimal valid starting XI from the 15-man squad
+    gks = sorted([p for p in squad if p["pos_id"] == 1], key=lambda x: x[score_key], reverse=True)
+    defs = sorted([p for p in squad if p["pos_id"] == 2], key=lambda x: x[score_key], reverse=True)
+    mids = sorted([p for p in squad if p["pos_id"] == 3], key=lambda x: x[score_key], reverse=True)
+    fwds = sorted([p for p in squad if p["pos_id"] == 4], key=lambda x: x[score_key], reverse=True)
 
     best_xi: List[Dict[str, Any]] = []
     best_formation = "3-4-3"
@@ -540,7 +733,7 @@ def _build_experts_squad(players: List[Dict[str, Any]]) -> Dict[str, Any]:
     for d, m, f in formations:
         if len(gks) >= 1 and len(defs) >= d and len(mids) >= m and len(fwds) >= f:
             xi = [gks[0]] + defs[:d] + mids[:m] + fwds[:f]
-            score = sum(p["projected_score"] for p in xi)
+            score = sum(p[score_key] for p in xi)
             if score > best_total:
                 best_total = score
                 best_xi = xi
@@ -548,22 +741,28 @@ def _build_experts_squad(players: List[Dict[str, Any]]) -> Dict[str, Any]:
 
     xi_ids = {p["id"] for p in best_xi}
     bench_gk = [p for p in gks if p["id"] not in xi_ids]
-    bench_out = sorted([p for p in squad if p["id"] not in xi_ids and p["pos_id"] != 1], key=lambda x: x["projected_score"], reverse=True)
+    bench_out = sorted([p for p in squad if p["id"] not in xi_ids and p["pos_id"] != 1], key=lambda x: x[score_key], reverse=True)
     bench = bench_gk + bench_out
 
-    # Captain & Vice-Captain from XI
     xi_by_cap = sorted(best_xi, key=lambda x: x["captain_score"], reverse=True)
     captain_id = xi_by_cap[0]["id"] if xi_by_cap else None
     vice_id = xi_by_cap[1]["id"] if len(xi_by_cap) > 1 else None
 
     total_cost = round(sum(p["price"] for p in squad), 1)
+    xi_cost = round(sum(p["price"] for p in best_xi), 1)
     xi_projected = round(sum(p["projected_score"] for p in best_xi) + (xi_by_cap[0]["projected_score"] if xi_by_cap else 0.0), 1)
+    avg_fdr_5 = round(sum(p["fdr_5"] for p in best_xi) / max(1, len(best_xi)), 2)
 
     return {
+        "mode": mode,
+        "title_ar": title_ar,
+        "subtitle_ar": subtitle_ar,
         "formation": best_formation,
         "total_cost": total_cost,
+        "xi_cost": xi_cost,
         "bank": round(max(0.0, 100.0 - total_cost), 1),
         "projected_points": xi_projected,
+        "avg_fdr_5": avg_fdr_5,
         "captain_id": captain_id,
         "vice_captain_id": vice_id,
         "starting_xi": {
@@ -706,8 +905,10 @@ def get_fpl_dashboard(force_refresh: bool = False) -> Dict[str, Any]:
     for c in diff_captains:
         c["captain_reasons"] = _build_captain_reasons(c)
 
-    # 2. Experts / Optimal XI
-    experts_squad = _build_experts_squad(players)
+    # 2. Experts, Free Hit, and Wildcard Squads
+    experts_squad = _build_squad_by_mode(players, mode="experts")
+    free_hit_squad = _build_squad_by_mode(players, mode="free_hit")
+    wildcard_squad = _build_squad_by_mode(players, mode="wildcard")
 
     # 3. Injuries, Suspensions & Doubtfuls (sorted by ownership desc so relevant FPL stars show first)
     injuries = sorted(
@@ -789,8 +990,8 @@ def get_fpl_dashboard(force_refresh: bool = False) -> Dict[str, Any]:
 
     tips = _generate_smart_tips(players, captains_sorted, differentials, injuries, fixture_ticker, gw_info)
 
-    # Top 80 players lightweight lookup for search / comparison
-    top_players = sorted(players, key=lambda x: (x["projected_score"], x["total_points"]), reverse=True)[:100]
+    # All Premier League players sorted by overall rating_10 for the Players Explorer
+    all_players = sorted(players, key=lambda x: (x["rating_10"], x["projected_score"], x["total_points"]), reverse=True)
 
     return {
         "updated_at": datetime.now(timezone.utc).isoformat(),
@@ -801,6 +1002,11 @@ def get_fpl_dashboard(force_refresh: bool = False) -> Dict[str, Any]:
         "captains": captains_sorted,
         "differential_captains": diff_captains,
         "experts_squad": experts_squad,
+        "squads": {
+            "experts": experts_squad,
+            "free_hit": free_hit_squad,
+            "wildcard": wildcard_squad,
+        },
         "injuries": injuries[:90],
         "injuries_summary": {
             "total_flagged": len(injuries),
@@ -815,5 +1021,5 @@ def get_fpl_dashboard(force_refresh: bool = False) -> Dict[str, Any]:
         "hot_transfers_out": hot_out,
         "fixture_ticker": fixture_ticker,
         "tips": tips,
-        "top_players": top_players,
+        "all_players": all_players,
     }

@@ -5,7 +5,9 @@ const state = {
   news: null,
   newsTranslated: {}, // index (1-based) -> {title_ar, summary_ar, fpl_impact}
   activeTab: "home",
+  activeSquadMode: "experts", // experts | free_hit | wildcard
   activeNewsTag: "all",
+  playersLimit: 36,
   countdownTimer: null,
   autoRefreshTimer: null,
   deferredInstallPrompt: null,
@@ -111,6 +113,18 @@ function formatFixtureShort(p) {
     .join(" ");
 }
 
+function verdictPill(p) {
+  const v = p.verdict || "hold";
+  const map = {
+    buy: { cls: "pill-green", icon: "✅" },
+    consider: { cls: "pill-cyan", icon: "👀" },
+    hold: { cls: "pill-amber", icon: "🟡" },
+    avoid: { cls: "pill-red", icon: "❌" },
+  };
+  const cfg = map[v] || map.hold;
+  return `<span class="pill ${cfg.cls}">${cfg.icon} ${esc(p.verdict_ar || "راقبه")}</span>`;
+}
+
 function statusPill(p) {
   if (p.status === "i") return `<span class="pill pill-red">مصاب (${p.chance_of_playing}%)</span>`;
   if (p.status === "s") return `<span class="pill pill-red">موقوف</span>`;
@@ -185,6 +199,7 @@ async function loadAllData(force = false) {
 function indexPlayers(data) {
   state.playerMap.clear();
   const buckets = [
+    ...(data.all_players || []),
     ...(data.top_players || []),
     ...(data.captains || []),
     ...(data.differential_captains || []),
@@ -194,10 +209,14 @@ function indexPlayers(data) {
     ...(data.differentials || []),
     ...(data.hot_transfers_in || []),
     ...(data.hot_transfers_out || []),
-    ...(data.experts_squad?.bench || []),
   ];
-  const xi = data.experts_squad?.starting_xi || {};
-  ["GKP", "DEF", "MID", "FWD"].forEach((k) => buckets.push(...(xi[k] || [])));
+  const allSquads = data.squads ? Object.values(data.squads) : [data.experts_squad];
+  allSquads.forEach((sq) => {
+    if (!sq) return;
+    buckets.push(...(sq.bench || []));
+    const xi = sq.starting_xi || {};
+    ["GKP", "DEF", "MID", "FWD"].forEach((k) => buckets.push(...(xi[k] || [])));
+  });
   buckets.forEach((p) => {
     if (p && p.id) state.playerMap.set(p.id, p);
   });
@@ -244,6 +263,7 @@ function renderAll() {
   if (!state.fpl) return;
   renderHome();
   renderSquad();
+  renderPlayersExplorer();
   renderCaptains();
   renderInjuriesTab();
   renderTipsTab();
@@ -401,13 +421,31 @@ function renderPitchPlayer(p, capId, vcId) {
 }
 
 function renderSquad() {
-  const sq = state.fpl.experts_squad;
+  const sq = state.fpl.squads?.[state.activeSquadMode] || state.fpl.experts_squad;
+  if (!sq) return;
+
+  const modeIcons = { experts: "⭐", free_hit: "⚡", wildcard: "🃏" };
+  $("squad-title").textContent = `${modeIcons[state.activeSquadMode] || "⭐"} ${sq.title_ar || "تشكيلة الخبراء المثالية"}`;
+  $("squad-subtitle").textContent = sq.subtitle_ar || "";
+
+  const extraPill = state.activeSquadMode === "free_hit"
+    ? `<span class="pill pill-cyan">قيمة الأساسيين: £${sq.xi_cost || sq.total_cost}m</span>`
+    : state.activeSquadMode === "wildcard"
+      ? `<span class="pill pill-cyan">صعوبة 5 جولات: ${sq.avg_fdr_5 || "--"}/5</span>`
+      : `<span class="pill pill-cyan">التكلفة: £${sq.total_cost}m</span>`;
+
   $("squad-meta-pills").innerHTML = `
     <span class="pill pill-green">الخطة: ${esc(sq.formation)}</span>
-    <span class="pill pill-cyan">التكلفة: £${sq.total_cost}m</span>
-    <span class="pill pill-purple">البنك: £${sq.bank}m</span>
-    <span class="pill pill-gold">المتوقع: ${sq.projected_points} نقطة</span>
+    ${extraPill}
+    <span class="pill pill-purple">الإجمالي: £${sq.total_cost}m (بنك £${sq.bank}m)</span>
+    <span class="pill pill-gold">المتوقع للجولة: ${sq.projected_points} نقطة</span>
   `;
+
+  $("bench-label").textContent = state.activeSquadMode === "free_hit"
+    ? "دكة بدلاء اقتصادية (لتوفير أعلى ميزانية للـ 11 الأساسيين)"
+    : state.activeSquadMode === "wildcard"
+      ? "دكة بدلاء قوية (لاعبون أساسيون للمداورة في الـ 5 جولات القادمة)"
+      : "دكة البدلاء (مرتّبة بالأولوية)";
 
   const rows = ["GKP", "DEF", "MID", "FWD"];
   $("pitch-rows").innerHTML = rows.map((pos) => `
@@ -417,6 +455,109 @@ function renderSquad() {
   `).join("");
 
   $("bench-row").innerHTML = (sq.bench || []).map((p) => renderPitchPlayer(p, null, null)).join("");
+}
+
+/* ---------------- All Players Explorer ---------------- */
+function renderPlayersExplorer() {
+  const d = state.fpl;
+  if (!d) return;
+  const all = d.all_players || d.top_players || [];
+  $("players-total-pill").textContent = `${all.length} لاعب محدث لحظياً`;
+
+  const clubSel = $("pl-club-filter");
+  if (clubSel && clubSel.options.length <= 1) {
+    (d.teams || []).forEach((t) => {
+      const opt = document.createElement("option");
+      opt.value = String(t.id);
+      opt.textContent = t.ar_name;
+      clubSel.appendChild(opt);
+    });
+  }
+
+  const q = ($("pl-search")?.value || "").trim().toLowerCase();
+  const pos = $("pl-pos-filter")?.value || "all";
+  const club = $("pl-club-filter")?.value || "all";
+  const maxPrice = $("pl-price-filter")?.value || "all";
+  const verdict = $("pl-verdict-filter")?.value || "all";
+  const sortBy = $("pl-sort")?.value || "rating";
+
+  let list = all.filter((p) => {
+    if (pos !== "all" && String(p.pos_id) !== pos) return false;
+    if (club !== "all" && String(p.team_id) !== club) return false;
+    if (maxPrice !== "all" && p.price > parseFloat(maxPrice) + 0.001) return false;
+    if (verdict !== "all" && p.verdict !== verdict) return false;
+    if (q) {
+      const hay = `${p.web_name} ${p.full_name} ${p.team_name} ${p.team_short} ${p.team_ar} ${p.pos_ar}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const sorters = {
+    rating: (a, b) => (b.rating_10 - a.rating_10) || (b.projected_score - a.projected_score),
+    projected: (a, b) => b.projected_score - a.projected_score,
+    points: (a, b) => b.total_points - a.total_points,
+    form: (a, b) => b.form - a.form,
+    ownership: (a, b) => b.ownership - a.ownership,
+    price_asc: (a, b) => (a.price - b.price) || (b.rating_10 - a.rating_10),
+    price_desc: (a, b) => (b.price - a.price) || (b.rating_10 - a.rating_10),
+  };
+  list.sort(sorters[sortBy] || sorters.rating);
+
+  const visible = list.slice(0, state.playersLimit);
+  $("pl-shown-count").textContent = `عرض ${visible.length} من أصل ${list.length} لاعب`;
+  const loadMoreBtn = $("pl-load-more");
+  if (loadMoreBtn) loadMoreBtn.classList.toggle("hidden", visible.length >= list.length);
+
+  if (!visible.length) {
+    $("all-players-grid").innerHTML = `<div class="card muted">لا يوجد لاعبون مطابقون للفلاتر المحددة.</div>`;
+    return;
+  }
+
+  $("all-players-grid").innerHTML = visible.map((p) => {
+    const fxs = (p.upcoming_fixtures || []).slice(0, 5).map((f) =>
+      `<span class="fdr fdr-${f.difficulty}">${esc(f.opponent_short)} (${f.is_home ? "H" : "A"})</span>`
+    ).join("");
+    const topReason = (p.verdict_reasons || [])[0] || "";
+    return `
+      <div class="explorer-card" onclick="openPlayerModal(${p.id})">
+        <div class="exp-top">
+          <div class="player-mini">
+            <img class="avatar" src="${esc(p.photo)}" loading="lazy" onerror="this.src='${FALLBACK_AVATAR}'" alt="${esc(p.web_name)}" />
+            <div style="min-width:0">
+              <div class="p-name">${esc(p.web_name)} <span class="muted small">£${p.price}m</span></div>
+              <div class="p-sub">
+                <img class="club-badge" style="width:15px;height:15px" src="${esc(p.team_badge)}" alt="" />
+                ${esc(p.team_ar)} • ${esc(p.pos_ar)} • ملكية ${p.ownership}%
+              </div>
+            </div>
+          </div>
+          <div class="rating-badge rating-${esc(p.verdict || "hold")}" title="تقييم اللاعب">
+            <strong>${p.rating_10 ?? "--"}</strong>
+            <small>/ 10</small>
+          </div>
+        </div>
+
+        <div class="exp-stats">
+          <div class="exp-stat"><b>${p.total_points}</b><span>النقاط</span></div>
+          <div class="exp-stat"><b>${p.form}</b><span>الفورمة</span></div>
+          <div class="exp-stat"><b style="color:var(--accent)">${p.projected_score}</b><span>توقع GW</span></div>
+          <div class="exp-stat"><b>${p.xgi}</b><span>xGI</span></div>
+        </div>
+
+        <div class="exp-fixtures">
+          <span class="muted" style="font-size:0.72rem;margin-left:3px">المباريات:</span>
+          ${fxs || '<span class="muted small">--</span>'}
+        </div>
+
+        <div class="exp-verdict-row">
+          ${verdictPill(p)}
+          <span class="muted" style="font-size:0.74rem">${p.play_probability}% مشاركة</span>
+        </div>
+        ${topReason ? `<div class="exp-reason">💡 ${esc(topReason)}</div>` : ""}
+      </div>
+    `;
+  }).join("");
 }
 
 /* ---------------- Captains Tab ---------------- */
@@ -654,11 +795,13 @@ window.openPlayerModal = function (playerId) {
     `<span class="fdr fdr-${f.difficulty}" style="margin:2px">GW${f.event}: ${esc(f.opponent_ar)} (${f.is_home ? "أرض" : "خارج"})</span>`
   ).join(" ");
 
+  const reasonsHtml = (p.verdict_reasons || []).map((r) => `<li>${esc(r)}</li>`).join("");
+
   $("player-modal-body").innerHTML = `
     <div class="player-mini" style="gap:14px">
       <img class="avatar" style="width:74px;height:86px;border-radius:14px" src="${esc(p.photo)}" onerror="this.src='${FALLBACK_AVATAR}'" alt="" />
       <div>
-        <h3 style="font-size:1.3rem">${esc(p.full_name || p.web_name)}</h3>
+        <h3 style="font-size:1.25rem">${esc(p.full_name || p.web_name)}</h3>
         <div class="muted">${esc(p.team_ar)} • ${esc(p.pos_ar)} • السعر £${p.price}m</div>
         <div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:6px">
           ${statusPill(p)}
@@ -667,6 +810,14 @@ window.openPlayerModal = function (playerId) {
           ${p.set_pieces ? '<span class="pill pill-purple">ركلات ثابتة</span>' : ""}
         </div>
       </div>
+    </div>
+
+    <div class="verdict-box verdict-${esc(p.verdict || "hold")}">
+      <div class="verdict-head">
+        <span>قرار الشراء (جيبه ولا لا؟): ${verdictPill(p)}</span>
+        <span class="pill pill-gold">التقييم: ${p.rating_10 ?? "--"} / 10</span>
+      </div>
+      ${reasonsHtml ? `<ul class="cap-reasons" style="margin-top:4px">${reasonsHtml}</ul>` : ""}
     </div>
 
     ${p.news ? `<div class="info-strip warn mt-16"><strong>آخر خبر طبي/إداري:</strong> ${esc(p.news_ar)}<div class="inj-news-en">${esc(p.news)}</div></div>` : ""}
@@ -678,10 +829,13 @@ window.openPlayerModal = function (playerId) {
       <div class="stat-box"><strong>${p.goals} / ${p.assists}</strong><span>أهداف / صناعة</span></div>
       <div class="stat-box"><strong>${p.xgi}</strong><span>إجمالي xGI</span></div>
       <div class="stat-box"><strong>${p.ownership}%</strong><span>نسبة الملكية</span></div>
+      <div class="stat-box"><strong>${p.minutes} د</strong><span>الدقائق (${p.starts} أساسي)</span></div>
+      <div class="stat-box"><strong>${p.clean_sheets}</strong><span>كلين شيت</span></div>
+      <div class="stat-box"><strong>${p.fdr_5}/5</strong><span>صعوبة 5 جولات</span></div>
     </div>
 
     <div class="mt-16">
-      <div class="label">المباريات القادمة:</div>
+      <div class="label">المباريات الـ 5 القادمة:</div>
       <div style="display:flex;flex-wrap:wrap;gap:4px">${upcomingHtml || '<span class="muted">لا توجد مباريات مجدولة</span>'}</div>
     </div>
   `;
@@ -739,6 +893,38 @@ function bindEvents() {
   $("inj-search").addEventListener("input", renderFilteredInjuries);
   $("inj-club-filter").addEventListener("change", renderFilteredInjuries);
   $("inj-status-filter").addEventListener("change", renderFilteredInjuries);
+
+  // Squad Mode Switcher (Experts / Free Hit / Wildcard)
+  document.querySelectorAll("[data-squad-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.activeSquadMode = btn.dataset.squadMode;
+      document.querySelectorAll("[data-squad-mode]").forEach((b) => b.classList.toggle("active", b === btn));
+      renderSquad();
+    });
+  });
+
+  // All Players Explorer Filters
+  const resetPlayersAndRender = () => {
+    state.playersLimit = 36;
+    renderPlayersExplorer();
+  };
+  ["pl-search"].forEach((id) => $(id)?.addEventListener("input", resetPlayersAndRender));
+  ["pl-pos-filter", "pl-club-filter", "pl-price-filter", "pl-verdict-filter", "pl-sort"].forEach((id) =>
+    $(id)?.addEventListener("change", resetPlayersAndRender)
+  );
+  $("pl-load-more")?.addEventListener("click", () => {
+    state.playersLimit += 48;
+    renderPlayersExplorer();
+  });
+  $("pl-reset-btn")?.addEventListener("click", () => {
+    $("pl-search").value = "";
+    $("pl-pos-filter").value = "all";
+    $("pl-club-filter").value = "all";
+    $("pl-price-filter").value = "all";
+    $("pl-verdict-filter").value = "all";
+    $("pl-sort").value = "rating";
+    resetPlayersAndRender();
+  });
 
   document.querySelectorAll("#news-tag-filters .chip").forEach((c) => {
     c.addEventListener("click", () => {

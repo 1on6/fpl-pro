@@ -1,11 +1,45 @@
 import json
 import os
 import ssl
+import tempfile
+import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
+
+_AI_MEM_CACHE: Dict[str, tuple] = {}
+BRIEFING_TTL = 3600   # 60 min shared cache
+NEWS_TR_TTL = 1800    # 30 min shared cache
+
+
+def _cache_get(cache_key: str, ttl: int) -> Optional[Dict[str, Any]]:
+    now = time.time()
+    if cache_key in _AI_MEM_CACHE:
+        ts, val = _AI_MEM_CACHE[cache_key]
+        if now - ts < ttl:
+            return val
+    try:
+        fp = Path(tempfile.gettempdir()) / f"fpl_ai_{cache_key}.json"
+        if fp.is_file() and (now - fp.stat().st_mtime) < ttl:
+            val = json.loads(fp.read_text(encoding="utf-8"))
+            _AI_MEM_CACHE[cache_key] = (fp.stat().st_mtime, val)
+            return val
+    except Exception:
+        pass
+    return None
+
+
+def _cache_set(cache_key: str, val: Dict[str, Any]) -> None:
+    now = time.time()
+    _AI_MEM_CACHE[cache_key] = (now, val)
+    try:
+        fp = Path(tempfile.gettempdir()) / f"fpl_ai_{cache_key}.json"
+        fp.write_text(json.dumps(val, ensure_ascii=False), encoding="utf-8")
+    except Exception:
+        pass
 
 
 def _call_gemini_rest(api_key: str, prompt: str, model: str = GEMINI_MODEL) -> str:
@@ -80,6 +114,11 @@ def run_ai_action(
         raise ValueError("الرجاء إدخال مفتاح Gemini API أولاً (مجاني من Google AI Studio) لتفعيل التحليل والترجمة بالذكاء الاصطناعي.")
 
     if action == "briefing":
+        gw_id = fpl_data.get("gameweek", {}).get("id", 0)
+        ck = f"briefing_gw{gw_id}_{GEMINI_MODEL}"
+        cached = _cache_get(ck, BRIEFING_TTL)
+        if cached:
+            return {**cached, "cached": True}
         context = _compact_fpl_context(fpl_data)
         prompt = f"""أنت خبير فانتزي الدوري الإنجليزي (FPL) محترف وتتحدث بأسلوب عربي رياضي شيّق ومباشر وواضح.
 استند بدقة على البيانات الحية التالية للجولة الحالية فقط ولا تخترع إصابات أو أرقام غير موجودة:
@@ -93,12 +132,19 @@ def run_ai_action(
 4. 🧠 نصيحة تكتيكية سريعة لإدارة التشكيلة والتبديلات هذه الجولة.
 """
         text = _call_gemini_rest(key, prompt)
-        return {"action": "briefing", "model": GEMINI_MODEL, "text": text}
+        res = {"action": "briefing", "model": GEMINI_MODEL, "text": text}
+        _cache_set(ck, res)
+        return res
 
     if action == "translate_news":
         articles: List[Dict[str, Any]] = (news_data or {}).get("articles", [])[:12]
         if not articles:
             raise ValueError("لا توجد أخبار حالياً للترجمة.")
+        sig = str(abs(hash("".join(a["title"][:20] for a in articles[:5]))))[:10]
+        ck = f"news_{sig}_{GEMINI_MODEL}"
+        cached = _cache_get(ck, NEWS_TR_TTL)
+        if cached:
+            return {**cached, "cached": True}
         items_txt = "\n".join(
             f"{idx+1}. [{a['source']}] {a['title']} — {a['summary']}"
             for idx, a in enumerate(articles)
@@ -124,7 +170,9 @@ def run_ai_action(
             parsed = json.loads(cleaned)
         except Exception:
             return {"action": "translate_news", "model": GEMINI_MODEL, "text": raw, "items": []}
-        return {"action": "translate_news", "model": GEMINI_MODEL, "items": parsed}
+        res = {"action": "translate_news", "model": GEMINI_MODEL, "items": parsed}
+        _cache_set(ck, res)
+        return res
 
     if action == "ask":
         q = (question or "").strip()
