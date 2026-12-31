@@ -787,13 +787,30 @@ function renderNewsTab() {
   }).join("");
 }
 
+function getTeamBadgeByShort(shortName) {
+  const teams = state.fpl?.teams || [];
+  const t = teams.find((x) => x.short_name === shortName);
+  return t ? t.badge : "";
+}
+
 /* ---------------- Player Modal ---------------- */
 window.openPlayerModal = function (playerId) {
   const p = state.playerMap.get(playerId);
   if (!p) return;
-  const upcomingHtml = (p.upcoming_fixtures || []).map((f) =>
-    `<span class="fdr fdr-${f.difficulty}" style="margin:2px">GW${f.event}: ${esc(f.opponent_ar)} (${f.is_home ? "أرض" : "خارج"})</span>`
-  ).join(" ");
+  const upcomingHtml = (p.upcoming_fixtures || []).slice(0, 5).map((f) => {
+    const badge = f.opponent_badge || getTeamBadgeByShort(f.opponent_short);
+    const locCls = f.is_home ? "home" : "away";
+    const locTxt = f.is_home ? "أرضه" : "خارج";
+    return `
+      <div class="mfx-card mfx-fdr-${f.difficulty}">
+        <span class="mfx-gw">جولة ${f.event}</span>
+        ${badge ? `<img class="mfx-badge" src="${esc(badge)}" alt="${esc(f.opponent_ar)}" loading="lazy" />` : ""}
+        <span class="mfx-team">${esc(f.opponent_ar || f.opponent_short)}</span>
+        <span class="mfx-loc ${locCls}">${locTxt}</span>
+        <span class="fdr fdr-${f.difficulty}" style="font-size:0.64rem;padding:1px 6px">صعوبة ${f.difficulty}</span>
+      </div>
+    `;
+  }).join("");
 
   const reasonsHtml = (p.verdict_reasons || []).map((r) => `<li>${esc(r)}</li>`).join("");
 
@@ -835,8 +852,8 @@ window.openPlayerModal = function (playerId) {
     </div>
 
     <div class="mt-16">
-      <div class="label">المباريات الـ 5 القادمة:</div>
-      <div style="display:flex;flex-wrap:wrap;gap:4px">${upcomingHtml || '<span class="muted">لا توجد مباريات مجدولة</span>'}</div>
+      <div class="label">🏟️ المباريات الـ 5 القادمة:</div>
+      ${upcomingHtml ? `<div class="modal-fixtures-grid">${upcomingHtml}</div>` : '<span class="muted">لا توجد مباريات مجدولة</span>'}
     </div>
   `;
   $("player-modal").classList.remove("hidden");
@@ -1017,18 +1034,39 @@ function initPWA() {
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("/sw.js").catch(() => {});
   }
+
+  const installBtn = $("install-pwa-btn");
+  const isStandalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+  if (isStandalone && installBtn) {
+    installBtn.classList.add("hidden");
+    return;
+  }
+
   window.addEventListener("beforeinstallprompt", (e) => {
     e.preventDefault();
     state.deferredInstallPrompt = e;
-    $("install-pwa-btn").classList.remove("hidden");
+    if (installBtn) installBtn.classList.remove("hidden");
   });
-  $("install-pwa-btn").addEventListener("click", async () => {
-    if (!state.deferredInstallPrompt) return;
-    state.deferredInstallPrompt.prompt();
-    await state.deferredInstallPrompt.userChoice;
+
+  window.addEventListener("appinstalled", () => {
     state.deferredInstallPrompt = null;
-    $("install-pwa-btn").classList.add("hidden");
+    if (installBtn) installBtn.classList.add("hidden");
   });
+
+  if (installBtn) {
+    installBtn.addEventListener("click", async () => {
+      if (state.deferredInstallPrompt) {
+        state.deferredInstallPrompt.prompt();
+        const choice = await state.deferredInstallPrompt.userChoice;
+        state.deferredInstallPrompt = null;
+        if (choice && choice.outcome === "accepted") {
+          installBtn.classList.add("hidden");
+        }
+      } else {
+        $("install-modal")?.classList.remove("hidden");
+      }
+    });
+  }
 }
 
 /* ---------------- Boot ---------------- */

@@ -1,4 +1,4 @@
-const CACHE_NAME = "fpl-pro-arabia-v4";
+const CACHE_NAME = "fpl-pro-arabia-v6";
 const SHELL_ASSETS = [
   "/",
   "/index.html",

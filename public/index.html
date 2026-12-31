@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Tajawal:wght@500;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=4" />
+  <link rel="stylesheet" href="/styles.css?v=6" />
 </head>
 <body>
   <!-- Top Header -->
@@ -40,7 +40,7 @@
       </nav>
 
       <div class="topbar-actions">
-        <button id="install-pwa-btn" class="icon-pill hidden" title="تثبيت كتطبيق على جهازك">📲 تثبيت</button>
+        <button id="install-pwa-btn" class="icon-pill" title="تثبيت كتطبيق على جهازك">📲 تثبيت</button>
         <button id="gemini-key-btn" class="icon-pill" title="إعداد مفتاح Gemini API الاختياري">
           <span id="gemini-key-dot" class="key-dot"></span> Gemini
         </button>
@@ -437,6 +437,27 @@
     </div>
   </div>
 
-  <script src="/app.js?v=4"></script>
+  <!-- Install PWA Guide Modal -->
+  <div id="install-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close-modal="install-modal"></div>
+    <div class="modal-card">
+      <button class="modal-close" data-close-modal="install-modal">✕</button>
+      <h3>📲 تثبيت تطبيق فانتزي برو على جهازك</h3>
+      <p class="muted small mt-8">تقدر تثبّت الموقع كتطبيق مستقل على شاشة جوالك أو الكمبيوتر بضغطة وحدة:</p>
+      <div class="verdict-box verdict-buy mt-16">
+        <div class="verdict-head"><span>🤖 أجهزة أندرويد (Chrome / Brave)</span></div>
+        <p class="small">اضغط على القائمة <strong>(⋮)</strong> في المتصفح ← اختر <strong>"تثبيت التطبيق"</strong> أو <strong>"الإضافة إلى الشاشة الرئيسية"</strong> ← <strong>تثبيت</strong>.</p>
+      </div>
+      <div class="verdict-box verdict-consider mt-16">
+        <div class="verdict-head"><span>🍎 أجهزة آيفون (Safari)</span></div>
+        <p class="small">اضغط على زر المشاركة <strong>(⬆️)</strong> أسفل الشاشة ← انزل واختر <strong>"إضافة إلى الصفحة الرئيسية" (Add to Home Screen)</strong> ← <strong>إضافة</strong>.</p>
+      </div>
+      <div class="modal-actions mt-16">
+        <button class="btn btn-primary" data-close-modal="install-modal">فهمت، تمام!</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js?v=6"></script>
 </body>
 </html>
